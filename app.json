@@ -11,7 +11,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0D0D0D"
+      "backgroundColor": "#15171A"
     },
     "ios": {
       "supportsTablet": true,
@@ -342,8 +342,8 @@
       "shortName": "Smoke or Fire",
       "description": "Play the classic Smoke or Fire card drinking game online with friends. Free multiplayer support, no downloads required.",
       "lang": "en",
-      "themeColor": "#0D0D0D",
-      "backgroundColor": "#0D0D0D"
+      "themeColor": "#15171A",
+      "backgroundColor": "#15171A"
     },
     "plugins": [
       "expo-router",
@@ -354,7 +354,8 @@
           "iosAppId": "ca-app-pub-8700976366260814~1418187437"
         }
       ],
-      "expo-tracking-transparency"
+      "expo-tracking-transparency",
+      "expo-font"
     ],
     "extra": {
       "router": {},

@@ -1,57 +1,33 @@
-import React from "react";
-import { View, StyleSheet } from "react-native";
+import React, { useEffect } from "react";
+import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import CardFace from "./CardFace";
 import CardBack from "./CardBack";
 import { Card } from "../types";
 import { useCardAnimation } from "../hooks/useCardAnimation";
-import { useResponsive } from "../hooks/useResponsive";
 
 interface FlippableCardProps {
   card: Card | null;
   flipped: boolean;
-  onFlipComplete?: () => void;
+  width: number;
+  height: number;
+  /** Replaces the standard card back. */
+  back?: React.ReactNode;
 }
 
-export default function FlippableCard({
-  card,
-  flipped,
-}: FlippableCardProps) {
-  const { flip, reset, frontAnimatedStyle, backAnimatedStyle } =
-    useCardAnimation();
-  const { mainCard } = useResponsive();
+export default function FlippableCard({ card, flipped, width, height, back }: FlippableCardProps) {
+  const { flip, reset, frontAnimatedStyle, backAnimatedStyle } = useCardAnimation();
 
-  React.useEffect(() => {
-    if (flipped) {
-      flip();
-    } else {
-      reset();
-    }
+  useEffect(() => {
+    if (flipped) flip();
+    else reset();
   }, [flipped, flip, reset]);
 
+  const size = { width, height };
   return (
-    <View style={[styles.container, { width: mainCard.width, height: mainCard.height }]}>
-      {/* Back of card — visible initially */}
-      <Animated.View style={[styles.cardWrapper, { width: mainCard.width, height: mainCard.height }, backAnimatedStyle]}>
-        <CardBack width={mainCard.width} height={mainCard.height} />
-      </Animated.View>
-
-      {/* Front of card — visible after flip */}
-      <Animated.View style={[styles.cardWrapper, { width: mainCard.width, height: mainCard.height }, frontAnimatedStyle]}>
-        {card ? (
-          <CardFace card={card} width={mainCard.width} height={mainCard.height} />
-        ) : (
-          <CardBack width={mainCard.width} height={mainCard.height} />
-        )}
-      </Animated.View>
+    <View style={size}>
+      <Animated.View style={[size, backAnimatedStyle]}>{back ?? <CardBack {...size} />}</Animated.View>
+      <Animated.View style={[size, frontAnimatedStyle]}>{card && flipped && <CardFace card={card} {...size} />}</Animated.View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cardWrapper: {},
-});

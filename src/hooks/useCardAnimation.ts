@@ -1,13 +1,16 @@
 import { useSharedValue, useAnimatedStyle, withTiming, Easing } from "react-native-reanimated";
 import { useCallback } from "react";
 
+/** How long a card takes to turn over. Results wait for this before showing. */
+export const FLIP_MS = 600;
+
 export function useCardAnimation() {
   const rotation = useSharedValue(0);
   const isFlipped = useSharedValue(false);
 
   const flip = useCallback(() => {
     rotation.value = withTiming(180, {
-      duration: 600,
+      duration: FLIP_MS,
       easing: Easing.inOut(Easing.ease),
     });
     isFlipped.value = true;

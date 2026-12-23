@@ -1,568 +1,371 @@
-import React, { useState, useEffect, useRef } from "react";
-import { View, Text, StyleSheet, Pressable, ActivityIndicator } from "react-native";
-import { router } from "expo-router";
-import { LinearGradient } from "expo-linear-gradient";
-import { SafeAreaView } from "react-native-safe-area-context";
-import Animated, { FadeIn } from "react-native-reanimated";
-import { useMultiplayer } from "../src/context/MultiplayerContext";
-import { useGameState } from "../src/hooks/useGameState";
-import { useGameActions } from "../src/hooks/useGameActions";
-import { useTheme } from "../src/context/ThemeContext";
-import { useSettings } from "../src/context/SettingsContext";
-import FlippableCard from "../src/components/FlippableCard";
+import React, { useEffect, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StatusBar } from "expo-status-bar";
+import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
+import { C, F } from "../constants/theme";
+import CardBack from "../src/components/CardBack";
 import CardFace from "../src/components/CardFace";
-import ActionButton from "../src/components/ActionButton";
-import ResultBanner from "../src/components/ResultBanner";
-import { Guess, GameState, DrinkAssignment } from "../src/types";
+import FlippableCard from "../src/components/FlippableCard";
+import GameHeader from "../src/components/GameHeader";
+import { assignTo } from "../src/components/GiveSheet";
+import SuitIcon from "../src/components/SuitIcon";
+import { Body, Button, Display, Screen } from "../src/components/ui";
+import { useMultiplayer } from "../src/context/MultiplayerContext";
+import { FLIP_MS } from "../src/hooks/useCardAnimation";
+import { useGameActions } from "../src/hooks/useGameActions";
+import { useGameState } from "../src/hooks/useGameState";
+import { usePhaseRoute } from "../src/hooks/usePhaseRoute";
+import { fitDisplay, useScreen } from "../src/hooks/useScreen";
+import { Card, GameState, Guess, Player, RoundType, Suit, TurnResult } from "../src/types";
 import { getCardNumericValue } from "../src/utils/deck";
-import { successHaptic, errorHaptic, mediumHaptic } from "../src/utils/haptics";
-import { SUIT_SYMBOLS } from "../constants/Cards";
-import DrawnCardsModal from "../src/components/DrawnCardsModal";
-import GiveDrinksModal from "../src/components/GiveDrinksModal";
-import { useResponsive } from "../src/hooks/useResponsive";
+import { errorHaptic, mediumHaptic, successHaptic } from "../src/utils/haptics";
 
-// Validate that game state has all required data before rendering
-function isGameStateReady(state: GameState | null): state is GameState {
-  if (!state) return false;
-  if (!Array.isArray(state.players) || state.players.length === 0) return false;
-  if (!Array.isArray(state.playerCards)) return false;
-  if (!Array.isArray(state.turnResults)) return false;
-  if (state.currentPlayerIndex < 0 || state.currentPlayerIndex >= state.players.length) return false;
-  return true;
+interface Choice {
+  guess: Guess;
+  word: string;
+  hint: string;
+  bg: string;
+  fg: string;
+  suit?: Suit;
 }
 
-export default function GameRound() {
-  const { isMultiplayer, isHost, playerId } = useMultiplayer();
+const smoke = { bg: C.smoke, fg: C.bone };
+const pale = { bg: C.pale, fg: C.ink };
+
+const CHOICES: Record<RoundType, Choice[]> = {
+  smoke_or_fire: [
+    { guess: "smoke", word: "Smoke", hint: "Black card", ...smoke },
+    { guess: "fire", word: "Fire", hint: "Red card", bg: C.fire, fg: C.ink },
+  ],
+  higher_or_lower: [
+    { guess: "lower", word: "Lower", hint: "A tie counts", ...smoke },
+    { guess: "higher", word: "Higher", hint: "A tie counts", ...pale },
+  ],
+  inside_or_outside: [
+    { guess: "inside", word: "Inside", hint: "A tie counts", ...smoke },
+    { guess: "outside", word: "Outside", hint: "A tie counts", ...pale },
+  ],
+  guess_the_suit: [
+    { guess: "spades", word: "Spade", hint: "Smoke", suit: "spades", ...smoke },
+    { guess: "hearts", word: "Heart", hint: "Fire", suit: "hearts", bg: C.fire, fg: C.ink },
+    { guess: "clubs", word: "Club", hint: "Smoke", suit: "clubs", bg: C.smokeLight, fg: C.bone },
+    { guess: "diamonds", word: "Diamond", hint: "Fire", suit: "diamonds", bg: C.fireLight, fg: C.ink },
+  ],
+};
+
+const QUESTIONS: Record<RoundType, string> = {
+  smoke_or_fire: "What color is the next card?",
+  higher_or_lower: "Next card against yours?",
+  inside_or_outside: "Next card between yours, or not?",
+  guess_the_suit: "Last one. What suit?",
+};
+
+/** If the host never answers a guest's call, give the buttons back so they can try again. */
+const CALL_TIMEOUT_MS = 6000;
+
+export default function GameScreen() {
   const { state, isLoading, isMyTurn, currentPlayer } = useGameState();
+  const { isMultiplayer } = useMultiplayer();
   const { dispatch } = useGameActions();
-  const { colors } = useTheme();
-  const { settings } = useSettings();
-  const isChallenge = settings.gameMode === 'challenge';
+  const reducedMotion = useReducedMotion();
+  usePhaseRoute("/game", state, isLoading);
 
-  const [guessState, setGuessState] = useState<'idle' | 'submitting' | 'guessed'>('idle');
-  const [showDrawnCards, setShowDrawnCards] = useState(false);
-  const [showGiveDrinksModal, setShowGiveDrinksModal] = useState(false);
-  const { fs, sw, sh, s, previousCardScale, previousCardWidth, previousCardHeight, contentPadding, isSmallScreen } = useResponsive();
+  const turnKey = state ? `${state.roundNumber}-${currentPlayer?.id}` : "";
+  const card = state?.currentCard ?? null;
+  const [pending, setPending] = useState<{ turn: string; guess: Guess } | null>(null);
+  const [shownTurn, setShownTurn] = useState<string | null>(null);
 
-  // Track player/round changes to reset guess state
-  const prevPlayerRef = useRef<number | null>(null);
-  const prevRoundRef = useRef<number | null>(null);
-
-  // Effect 1: Navigate on phase change (works for both local and multiplayer)
+  // The answer waits for the card to finish turning over.
   useEffect(() => {
-    if (!state) return;
-    if (state.phase === "round-complete") {
-      router.replace("/round-complete");
-    } else if (state.phase === "pyramid") {
-      router.replace("/pyramid");
+    if (!card) {
+      setShownTurn(null);
+      return;
     }
-  }, [state?.phase]);
+    const timer = setTimeout(() => setShownTurn(turnKey), reducedMotion ? 0 : FLIP_MS + 40);
+    return () => clearTimeout(timer);
+  }, [card?.suit, card?.value, turnKey, reducedMotion]);
 
-  // Effect 2: Reset guess state on turn/round change
   useEffect(() => {
-    if (!isGameStateReady(state)) return;
+    if (!pending || card) return;
+    const timer = setTimeout(() => setPending(null), CALL_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [pending, card]);
 
-    const playerChanged = prevPlayerRef.current !== null &&
-                          prevPlayerRef.current !== state.currentPlayerIndex;
-    const roundChanged = prevRoundRef.current !== null &&
-                         prevRoundRef.current !== state.roundNumber;
+  const shown = !!card && shownTurn === turnKey;
+  const lastResult = state?.turnResults[state.turnResults.length - 1] ?? null;
 
-    if (playerChanged || roundChanged) {
-      setGuessState('idle');
-    }
-
-    prevPlayerRef.current = state.currentPlayerIndex;
-    prevRoundRef.current = state.roundNumber;
-  }, [state?.currentPlayerIndex, state?.roundNumber]);
-
-  // Effect 3: Confirm guess when card appears (for non-host in multiplayer)
   useEffect(() => {
-    if (!isMultiplayer || !isGameStateReady(state)) return;
+    if (!shown || !lastResult) return;
+    if (lastResult.correct) successHaptic();
+    else errorHaptic();
+  }, [shown]);
 
-    // When submitting and card appears, confirm the guess
-    if (guessState === 'submitting' && state.currentCard != null) {
-      console.log('[GAME] Guess confirmed via card appearance');
-      setGuessState('guessed');
-    }
-  }, [isMultiplayer, guessState, state?.currentCard]);
+  if (isLoading || !state) return <Waiting text="Dealing" />;
+  if (state.phase === "round-complete") return <Waiting text="Waiting for the host" />;
+  if (state.phase !== "playing" || !currentPlayer) return <Screen>{null}</Screen>;
 
-  // Effect 4: Trigger haptic when result appears
-  useEffect(() => {
-    if (!isGameStateReady(state)) return;
-    if (guessState !== 'guessed') return;
+  const choices = CHOICES[state.roundType];
+  const calledGuess = state.currentGuess ?? (pending?.turn === turnKey ? pending.guess : null);
+  const called = choices.find((c) => c.guess === calledGuess);
 
-    const lastResult = state.turnResults[state.turnResults.length - 1];
-    if (lastResult) {
-      const timer = setTimeout(() => {
-        if (lastResult.correct) {
-          successHaptic();
-        } else {
-          errorHaptic();
-        }
-      }, 600);
-      return () => clearTimeout(timer);
-    }
-  }, [guessState, state?.turnResults?.length]);
-
-  // Show loading state while waiting for valid game data
-  if (isLoading || !isGameStateReady(state)) {
+  if (called) {
     return (
-      <LinearGradient colors={[colors.background, colors.backgroundGradientEnd]} style={styles.gradient}>
-        <SafeAreaView style={styles.container}>
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={colors.textSecondary} />
-            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading game...</Text>
-          </View>
-        </SafeAreaView>
-      </LinearGradient>
+      <Reveal
+        state={state}
+        player={currentPlayer}
+        called={called}
+        card={card}
+        result={shown ? lastResult : null}
+        canAct={isMyTurn}
+        onNext={() => dispatch({ type: "NEXT_TURN" })}
+        onGive={(to, amount) =>
+          dispatch({
+            type: "ASSIGN_DRINKS",
+            assignments: [assignTo(currentPlayer, to, amount, state.roundNumber)],
+            advanceTurn: true,
+          })
+        }
+      />
     );
   }
 
-  // Redirect if not in playing phase
-  if (state.phase !== "playing") {
-    return null;
-  }
+  return (
+    <Call
+      state={state}
+      player={currentPlayer}
+      choices={choices}
+      canAct={isMyTurn}
+      online={isMultiplayer}
+      onCall={(guess) => {
+        mediumHaptic();
+        setPending({ turn: turnKey, guess });
+        dispatch({ type: "MAKE_GUESS", guess });
+      }}
+    />
+  );
+}
 
-  // === SAFE TO ACCESS state properties below this point ===
+function Waiting({ text }: { text: string }) {
+  const { s, width, pad } = useScreen();
+  return (
+    <Screen style={{ justifyContent: "center", padding: pad }}>
+      <Display size={fitDisplay(text, s(56), width - pad * 2)}>{text}</Display>
+    </Screen>
+  );
+}
 
-  const isLastPlayer = state.currentPlayerIndex === state.players.length - 1;
-  const lastResult = state.turnResults[state.turnResults.length - 1] ?? null;
+/** The table splits into the possible answers, and the whole side is the button. */
+function Call({
+  state,
+  player,
+  choices,
+  canAct,
+  online,
+  onCall,
+}: {
+  state: GameState;
+  player: Player;
+  choices: Choice[];
+  canAct: boolean;
+  online: boolean;
+  onCall: (guess: Guess) => void;
+}) {
+  const { width, s, top, bottom, pad } = useScreen();
+  const hand = state.playerCards[state.currentPlayerIndex] ?? [];
+  const held: Card[] =
+    state.roundType === "higher_or_lower"
+      ? hand.slice(-1)
+      : state.roundType === "inside_or_outside"
+        ? hand.slice(0, 2).sort((a, b) => getCardNumericValue(a.value) - getCardNumericValue(b.value))
+        : [];
 
-  // Check if current player won (correct guess) for give drinks feature
-  const didWinThisTurn = lastResult?.correct === true;
+  // Online, nobody else saw who the last drink went to.
+  const lastTurn = state.allResults[state.allResults.length - 1];
+  const gift = state.pendingDrinkAssignments[state.pendingDrinkAssignments.length - 1];
+  const news =
+    online && gift && lastTurn?.correct && gift.fromPlayerId === lastTurn.player.id
+      ? `${gift.fromPlayerName} gave ${gift.toPlayerName} ${gift.amount}.`
+      : null;
 
-  // Other players for drink assignment (exclude current player)
-  const otherPlayers = state.players.filter(p => p.id !== currentPlayer?.id);
-
-  // Card flip logic: show card when it exists in state
-  const shouldShowFlipped = state.currentCard != null;
-
-  const isHigherOrLower = state.roundType === "higher_or_lower";
-  const isInsideOrOutside = state.roundType === "inside_or_outside";
-  const isGuessTheSuit = state.roundType === "guess_the_suit";
-  const hasPreviousCards = (isHigherOrLower || isInsideOrOutside) && guessState === 'idle';
-  const playerCardHistory = state.playerCards[state.currentPlayerIndex] ?? [];
-  const previousCard = playerCardHistory[playerCardHistory.length - 1] ?? null;
-
-  const sortedPreviousCards = isInsideOrOutside && playerCardHistory.length >= 2
-    ? [playerCardHistory[0], playerCardHistory[1]].sort(
-        (a, b) => getCardNumericValue(a.value) - getCardNumericValue(b.value)
-      )
-    : [];
-
-  const handleGuess = async (guess: Guess) => {
-    console.log('[GAME] handleGuess', { guess, isHost, isMyTurn });
-    mediumHaptic();
-
-    setGuessState('submitting');
-    await dispatch({ type: "MAKE_GUESS", guess });
-
-    // For local game or host, immediately confirm
-    if (!isMultiplayer || isHost) {
-      setGuessState('guessed');
-    }
-    // For non-host, Effect 3 will confirm when card appears
-  };
-
-  const handleNextPlayer = async () => {
-    // In multiplayer, current player can advance their own turn
-    if (isMultiplayer && !isMyTurn) return;
-
-    await dispatch({ type: "NEXT_TURN" });
-    // Navigation handled by Effect 1 when phase changes
-  };
-
-  const handleGiveDrinks = () => {
-    setShowGiveDrinksModal(true);
-  };
-
-  const handleConfirmDrinks = async (assignments: DrinkAssignment[]) => {
-    setShowGiveDrinksModal(false);
-    // Combine drink assignment and turn advance into single action
-    // This prevents the non-host pendingAction overwrite bug in multiplayer
-    await dispatch({
-      type: "ASSIGN_DRINKS",
-      assignments,
-      advanceTurn: true,
-    });
-  };
-
-  const handleSkipDrinks = async () => {
-    setShowGiveDrinksModal(false);
-    await dispatch({ type: "NEXT_TURN" });
-  };
-
-  // Determine what UI to show
-  const showWaitingForOther = isMultiplayer && !isMyTurn && guessState === 'idle';
-  const showSubmitting = guessState === 'submitting';
-  const showGuessButtons = guessState === 'idle' && !showWaitingForOther;
-  const showResult = guessState === 'guessed';
+  const rows = choices.length > 2 ? [choices.slice(0, 2), choices.slice(2)] : [choices];
+  const wordSize = Math.min(s(62), ...choices.map((c) => fitDisplay(c.word, s(62), width / 2 - 16)));
 
   return (
-    <LinearGradient
-      colors={[colors.background, colors.backgroundGradientEnd]}
-      style={styles.gradient}
-    >
-      <SafeAreaView style={styles.container}>
-        <View style={[styles.content, { paddingHorizontal: contentPadding }]}>
-          {/* Header */}
-          <View style={styles.header}>
-            <Text style={[styles.roundText, { fontSize: fs(16), color: colors.textSecondary }]}>Round {state.roundNumber}</Text>
-            <Text style={[styles.progressText, { fontSize: fs(14), color: colors.textMuted }]}>
-              Player {state.currentPlayerIndex + 1} of {state.players.length}
-            </Text>
-            {state.playerCards.some((cards) => cards.length > 0) && (
+    <Screen>
+      <StatusBar style="light" />
+      <View style={{ paddingTop: top, paddingHorizontal: pad, paddingBottom: s(18) }}>
+        <GameHeader label={`Round ${state.roundNumber} of 4`} state={state} />
+        <Animated.View key={player.id} entering={FadeIn.duration(300)}>
+          <Display heading size={fitDisplay(player.name, s(68), width - pad * 2)}>
+            {player.name}
+          </Display>
+        </Animated.View>
+        <Body size={19}>{canAct ? QUESTIONS[state.roundType] : `Waiting for ${player.name} to call it`}</Body>
+        {news && <Body color={C.give}>{news}</Body>}
+      </View>
+
+      <View style={{ flex: 1 }}>
+        {rows.map((row, i) => (
+          <View key={i} style={styles.row}>
+            {row.map((c) => (
               <Pressable
-                onPress={() => setShowDrawnCards(true)}
-                style={[styles.viewCardsIcon, { backgroundColor: colors.surface }]}
-                hitSlop={8}
+                key={c.guess}
+                accessibilityRole="button"
+                accessibilityLabel={`${c.word}, ${c.hint}`}
+                accessibilityState={{ disabled: !canAct }}
+                disabled={!canAct}
+                onPress={() => onCall(c.guess)}
+                style={({ pressed }) => [
+                  styles.choice,
+                  c.suit
+                    ? { justifyContent: "center" }
+                    : { justifyContent: "flex-end", paddingBottom: bottom + s(12) },
+                  { backgroundColor: c.bg },
+                  pressed && { opacity: 0.8 },
+                ]}
               >
-                <Text style={styles.viewCardsIconText}>&#127183;</Text>
+                {c.suit && <SuitIcon suit={c.suit} size={s(92)} color={c.fg} />}
+                <Display size={c.suit ? s(34) : wordSize} color={c.fg}>
+                  {c.word}
+                </Display>
+                <Body size={16} color={c.fg}>
+                  {c.hint}
+                </Body>
               </Pressable>
-            )}
+            ))}
           </View>
+        ))}
+        <View style={[styles.cards, { top: s(28), gap: s(30) }]} pointerEvents="none">
+          {state.roundType === "smoke_or_fire" && <CardBack width={s(198)} height={s(284)} />}
+          {held.map((card, i) => (
+            <CardFace key={i} card={card} width={s(144)} height={s(206)} />
+          ))}
+        </View>
+      </View>
+    </Screen>
+  );
+}
 
-          {/* Player Name */}
-          <Animated.View
-            key={currentPlayer?.id}
-            entering={FadeIn.duration(300)}
-            style={[styles.playerSection, { marginBottom: 20 }]}
-          >
-            <Text style={[styles.playerName, { fontSize: fs(36), color: colors.textPrimary }]}>{currentPlayer?.name}</Text>
-            <Text style={[styles.promptText, { fontSize: fs(18), color: colors.textSecondary }]}>
-              {showResult
-                ? ""
-                : isGuessTheSuit
-                  ? "Guess the Suit"
-                  : isInsideOrOutside
-                    ? "Inside or Outside?"
-                    : isHigherOrLower
-                      ? "Higher or Lower?"
-                      : "Smoke or Fire?"}
-            </Text>
-          </Animated.View>
+function headline(result: TurnResult, dares: boolean) {
+  const n = result.drinks;
+  if (n === 0) return result.correct ? "Right" : "Wrong";
+  if (!dares) return `${result.correct ? "Give" : "Drink"} ${n}`;
+  const word = result.correct ? "Dare" : "Truth";
+  return n === 1 ? word : `${n} ${word}s`;
+}
 
-          {/* Previous Card (Higher or Lower round) */}
-          {isHigherOrLower && previousCard && guessState === 'idle' && (
-            <View style={[styles.previousCardSection, { marginBottom: 20 }]}>
-              <Text style={[styles.previousCardLabel, { fontSize: fs(14), marginBottom: 20, color: colors.textSecondary }]}>Your last card:</Text>
-              <View style={{
-                width: previousCardWidth,
-                height: previousCardHeight,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}>
-                <View style={{ transform: [{ scale: previousCardScale }] }}>
-                  <CardFace card={previousCard} />
-                </View>
-              </View>
-            </View>
-          )}
+/** Fills with the color they called while the card turns, then with yellow (give) or blue (take). */
+function Reveal({
+  state,
+  player,
+  called,
+  card,
+  result,
+  canAct,
+  onNext,
+  onGive,
+}: {
+  state: GameState;
+  player: Player;
+  called: Choice;
+  card: Card | null;
+  /** Null until the card has turned over. */
+  result: TurnResult | null;
+  canAct: boolean;
+  onNext: () => void;
+  onGive: (to: Player, amount: number) => void;
+}) {
+  const { width, height, s, fs, top, bottom, pad } = useScreen();
+  const dares = state.settings.gameMode === "challenge";
+  const others = state.players.filter((p) => p.id !== player.id);
+  const nextPlayer = state.players[state.currentPlayerIndex + 1];
 
-          {/* Previous Cards (Inside or Outside round) */}
-          {isInsideOrOutside && sortedPreviousCards.length === 2 && guessState === 'idle' && (
-            <View style={[styles.previousCardSection, { marginBottom: 20 }]}>
-              <Text style={[styles.previousCardLabel, { fontSize: fs(14), marginBottom: 20, color: colors.textSecondary }]}>Your cards:</Text>
-              <View style={styles.previousCardsRow}>
-                <View style={{
-                  width: previousCardWidth,
-                  height: previousCardHeight,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}>
-                  <View style={{ transform: [{ scale: previousCardScale }] }}>
-                    <CardFace card={sortedPreviousCards[0]} />
-                  </View>
-                </View>
-                <Text style={[styles.cardDash, { fontSize: fs(16), marginHorizontal: 20, color: colors.textSecondary }]}>to</Text>
-                <View style={{
-                  width: previousCardWidth,
-                  height: previousCardHeight,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}>
-                  <View style={{ transform: [{ scale: previousCardScale }] }}>
-                    <CardFace card={sortedPreviousCards[1]} />
-                  </View>
-                </View>
-              </View>
-            </View>
-          )}
+  // Both answers reserve the same space, so the card's position never gives the result away.
+  const longNames = others.some((p) => p.name.length > 9);
+  const columns = Math.min(others.length, longNames || others.length === 4 ? 2 : 3);
+  const gap = 8;
+  const buttonHeight = Math.max(48, s(64));
+  const buttonRows = Math.ceil(others.length / columns);
+  const actionsHeight = buttonRows * buttonHeight + (buttonRows - 1) * gap;
+  const headlineSize = s(84);
+  const zone =
+    height - top - 44 - Math.round(fs(19) * 1.3) - headlineSize * 1.05 - Math.round(fs(17) * 1.3) - s(24) - actionsHeight - bottom;
+  const cardHeight = Math.max(110, Math.min(s(284), zone - s(24)));
+  const cardWidth = Math.round(cardHeight * (198 / 284));
 
-          {/* Card */}
-          <View style={[styles.cardSection, { paddingVertical: hasPreviousCards && isSmallScreen ? sh(12) : sh(24) }]}>
-            <FlippableCard card={state.currentCard} flipped={shouldShowFlipped} />
+  const fg = result ? C.ink : called.fg;
+  const said = called.suit ?? called.word.toLowerCase();
+  const giving = !!result?.correct && result.drinks > 0;
+  const note = !result
+    ? " "
+    : !canAct
+      ? giving
+        ? `${player.name} is choosing who gets it.`
+        : `${player.name} plays on when ready.`
+      : giving
+        ? "Who gets it?"
+        : result.correct || result.drinks === 0
+          ? "On to the next."
+          : dares
+            ? "Answer, then pass it on."
+            : "Drink up, then pass it on.";
+  const nextLabel = nextPlayer
+    ? `Done. Pass to ${nextPlayer.name}`
+    : state.roundNumber < 4
+      ? `Done. On to round ${state.roundNumber + 1}`
+      : "Done. Build the pyramid";
+
+  return (
+    <Screen color={called.bg}>
+      <StatusBar style={fg === C.ink ? "dark" : "light"} />
+      {result && (
+        <Animated.View
+          entering={FadeIn.duration(180)}
+          style={[StyleSheet.absoluteFill, { backgroundColor: result.correct ? C.give : C.take }]}
+        />
+      )}
+      <View style={{ flex: 1, paddingTop: top, paddingBottom: bottom, paddingHorizontal: pad }}>
+        <GameHeader label={`Round ${state.roundNumber} of 4`} state={state} color={fg} hideCards={!result} />
+        <View style={styles.cardZone}>
+          <View style={{ transform: [{ rotate: "-3deg" }] }}>
+            <FlippableCard card={card} flipped={!!card} width={cardWidth} height={cardHeight} />
           </View>
-
-          {/* Waiting for other player */}
-          {showWaitingForOther && (
-            <View style={styles.waitingOverlay}>
-              <ActivityIndicator size="large" color={colors.textSecondary} />
-              <Text style={[styles.waitingText, { fontSize: fs(18), marginTop: sh(16), color: colors.textSecondary }]}>
-                Waiting for {currentPlayer?.name}...
-              </Text>
-            </View>
-          )}
-
-          {/* Submitting guess */}
-          {showSubmitting && (
-            <View style={styles.waitingOverlay}>
-              <ActivityIndicator size="large" color={colors.textSecondary} />
-              <Text style={[styles.waitingText, { fontSize: fs(18), marginTop: sh(16), color: colors.textSecondary }]}>
-                Submitting guess...
-              </Text>
-            </View>
-          )}
-
-          {/* Guess buttons */}
-          {showGuessButtons && (
-            isGuessTheSuit ? (
-              <View style={[styles.buttonGrid, { gap: s(12), marginTop: isSmallScreen ? 8 : 16 }]}>
-                <View style={[styles.buttonGridRow, { gap: s(12) }]}>
-                  <ActionButton
-                    title={SUIT_SYMBOLS.hearts}
-                    variant="hearts"
-                    onPress={() => handleGuess("hearts")}
-                    style={{ flex: 1, maxWidth: sw(160), paddingVertical: sh(20) }}
-                    textStyle={{ fontSize: fs(32), textTransform: "none", letterSpacing: 0 }}
-                  />
-                  <ActionButton
-                    title={SUIT_SYMBOLS.diamonds}
-                    variant="diamonds"
-                    onPress={() => handleGuess("diamonds")}
-                    style={{ flex: 1, maxWidth: sw(160), paddingVertical: sh(20) }}
-                    textStyle={{ fontSize: fs(32), textTransform: "none", letterSpacing: 0 }}
-                  />
-                </View>
-                <View style={[styles.buttonGridRow, { gap: s(12) }]}>
-                  <ActionButton
-                    title={SUIT_SYMBOLS.clubs}
-                    variant="clubs"
-                    onPress={() => handleGuess("clubs")}
-                    style={{ flex: 1, maxWidth: sw(160), paddingVertical: sh(20) }}
-                    textStyle={{ fontSize: fs(32), textTransform: "none", letterSpacing: 0 }}
-                  />
-                  <ActionButton
-                    title={SUIT_SYMBOLS.spades}
-                    variant="spades"
-                    onPress={() => handleGuess("spades")}
-                    style={{ flex: 1, maxWidth: sw(160), paddingVertical: sh(20) }}
-                    textStyle={{ fontSize: fs(32), textTransform: "none", letterSpacing: 0 }}
-                  />
-                </View>
-              </View>
-            ) : (
-            <View style={[styles.buttonRow, { gap: s(16), marginTop: isSmallScreen ? 8 : 16 }]}>
-              {isInsideOrOutside ? (
-                <>
-                  <ActionButton
-                    title="INSIDE"
-                    variant="inside"
-                    onPress={() => handleGuess("inside")}
-                    style={{ flex: 1, maxWidth: sw(160) }}
-                  />
-                  <ActionButton
-                    title="OUTSIDE"
-                    variant="outside"
-                    onPress={() => handleGuess("outside")}
-                    style={{ flex: 1, maxWidth: sw(160) }}
-                  />
-                </>
-              ) : isHigherOrLower ? (
-                <>
-                  <ActionButton
-                    title="HIGHER"
-                    variant="higher"
-                    onPress={() => handleGuess("higher")}
-                    style={{ flex: 1, maxWidth: sw(160) }}
-                  />
-                  <ActionButton
-                    title="LOWER"
-                    variant="lower"
-                    onPress={() => handleGuess("lower")}
-                    style={{ flex: 1, maxWidth: sw(160) }}
-                  />
-                </>
-              ) : (
-                <>
-                  <ActionButton
-                    title="SMOKE"
-                    variant="smoke"
-                    onPress={() => handleGuess("smoke")}
-                    style={{ flex: 1, maxWidth: sw(160) }}
-                  />
-                  <ActionButton
-                    title="FIRE"
-                    variant="fire"
-                    onPress={() => handleGuess("fire")}
-                    style={{ flex: 1, maxWidth: sw(160) }}
-                  />
-                </>
-              )}
-            </View>
-            )
-          )}
-
-          {/* Result and Next button */}
-          {showResult && (
-            <View style={styles.resultSection}>
-              {lastResult && (
-                <ResultBanner
-                  correct={lastResult.correct}
-                  guess={lastResult.guess}
-                  card={lastResult.card}
-                  drinks={lastResult.drinks}
+        </View>
+        <View accessibilityLiveRegion="polite">
+          <Text numberOfLines={1} style={{ fontFamily: F.body, fontSize: fs(19), lineHeight: Math.round(fs(19) * 1.3), color: fg }}>
+            {player.name} called {said}.{result ? (result.correct ? " Right." : " Wrong.") : ""}
+          </Text>
+          <Display heading size={headlineSize} color={fg}>
+            {result ? headline(result, dares) : " "}
+          </Display>
+          <Body color={fg} style={{ marginTop: s(12), marginBottom: s(8) }}>
+            {note}
+          </Body>
+        </View>
+        <View style={{ height: actionsHeight, justifyContent: "flex-end" }}>
+          {result && canAct && !giving && <Button kind="ink" title={nextLabel} onPress={onNext} />}
+          {result && canAct && giving && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap }}>
+              {others.map((p) => (
+                <Button
+                  key={p.id}
+                  kind="ink"
+                  title={p.name}
+                  onPress={() => onGive(p, result.drinks)}
+                  style={{ flexGrow: 1, width: Math.floor((width - pad * 2 - gap * (columns - 1)) / columns) - 1 }}
                 />
-              )}
-              <View style={styles.nextButtonContainer}>
-                {/* In multiplayer, winning player can give drinks/dares */}
-                {isMultiplayer && didWinThisTurn && isMyTurn && otherPlayers.length > 0 ? (
-                  <ActionButton
-                    title={isChallenge ? "Give Dares" : "Give Drinks"}
-                    variant="primary"
-                    onPress={handleGiveDrinks}
-                  />
-                ) : (
-                  <ActionButton
-                    title={isLastPlayer ? "See Results" : "Next Player"}
-                    variant="primary"
-                    onPress={handleNextPlayer}
-                  />
-                )}
-              </View>
+              ))}
             </View>
           )}
         </View>
-      </SafeAreaView>
-
-      <DrawnCardsModal
-        visible={showDrawnCards}
-        onClose={() => setShowDrawnCards(false)}
-        playerCards={state.playerCards}
-        players={state.players}
-      />
-
-      {/* Give Drinks Modal (multiplayer only) */}
-      {isMultiplayer && currentPlayer && (
-        <GiveDrinksModal
-          visible={showGiveDrinksModal}
-          totalDrinks={1}
-          currentPlayer={currentPlayer}
-          otherPlayers={otherPlayers}
-          roundNumber={state.roundNumber}
-          onConfirm={handleConfirmDrinks}
-          onSkip={handleSkipDrinks}
-        />
-      )}
-    </LinearGradient>
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  gradient: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
-    paddingTop: 16,
-  },
-  header: {
-    alignItems: "center",
-    marginBottom: 8,
-    position: "relative",
-  },
-  viewCardsIcon: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 20,
-  },
-  viewCardsIconText: {
-    fontSize: 22,
-  },
-  roundText: {
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 3,
-  },
-  progressText: {
-    marginTop: 4,
-  },
-  playerSection: {
-    alignItems: "center",
-  },
-  playerName: {
-    fontWeight: "900",
-    textAlign: "center",
-  },
-  promptText: {
-    marginTop: 4,
-    minHeight: 24,
-  },
-  previousCardSection: {
-    alignItems: "center",
-    marginBottom: 8,
-  },
-  previousCardLabel: {
-    marginBottom: 8,
-    textTransform: "uppercase",
-    letterSpacing: 2,
-    fontWeight: "700",
-  },
-  previousCardsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cardDash: {
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 2,
-  },
-  cardSection: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buttonGrid: {
-  },
-  buttonGridRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-  },
-  buttonRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-  },
-  resultSection: {
-    flex: 1,
-  },
-  nextButtonContainer: {
-    alignItems: "center",
-    marginTop: 20,
-  },
-  waitingOverlay: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 40,
-  },
-  waitingText: {
-    textAlign: "center",
-  },
-  loadingContainer: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  loadingText: {
-    marginTop: 16,
-    fontSize: 18,
-  },
+  row: { flex: 1, flexDirection: "row" },
+  choice: { flex: 1, alignItems: "center", paddingHorizontal: 8 },
+  cards: { position: "absolute", left: 0, right: 0, flexDirection: "row", justifyContent: "center" },
+  cardZone: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

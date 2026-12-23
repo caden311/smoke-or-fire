@@ -1,9 +1,9 @@
 import React, { createContext, useContext, useReducer } from "react";
-import { GameState, GameAction, TurnResult, PyramidMatch, PyramidRevealResult, PyramidPendingAssigner, DEFAULT_GAME_SETTINGS } from "../types";
+import { GameState, GameAction, GameSettings, Player, TurnResult, PyramidMatch, PyramidRevealResult, PyramidPendingAssigner, DEFAULT_GAME_SETTINGS, MAX_PLAYERS } from "../types";
 import { createDeck, shuffleDeck, drawCard, getCardNumericValue } from "../utils/deck";
 
-const PYRAMID_ROWS = [[0], [1, 2], [3, 4, 5], [6, 7], [8]];
-const PYRAMID_ROW_ACTIONS: ("give" | "take")[] = ["give", "take", "give", "take", "give"];
+export const PYRAMID_ROWS = [[0], [1, 2], [3, 4, 5], [6, 7], [8]];
+export const PYRAMID_ROW_ACTIONS: ("give" | "take")[] = ["give", "take", "give", "take", "give"];
 
 export const initialState: GameState = {
   players: [],
@@ -12,6 +12,7 @@ export const initialState: GameState = {
   roundNumber: 1,
   phase: "registration",
   turnResults: [],
+  allResults: [],
   currentCard: null,
   currentGuess: null,
   roundType: "smoke_or_fire",
@@ -27,11 +28,58 @@ export const initialState: GameState = {
 
 let nextPlayerId = 0;
 
+/** A freshly dealt game. Used for the first game and for "same crew, new deck". */
+export function dealGame(players: Player[], settings: GameSettings): GameState {
+  return {
+    ...initialState,
+    players,
+    deck: shuffleDeck(createDeck()),
+    phase: "playing",
+    playerCards: players.map(() => []),
+    settings,
+  };
+}
+
+const ROUND_TYPES: GameState["roundType"][] = [
+  "smoke_or_fire",
+  "higher_or_lower",
+  "inside_or_outside",
+  "guess_the_suit",
+];
+
+/** Moves play to the given seat, rolling over into the next round or the pyramid. */
+function goToSeat(state: GameState, seat: number): GameState {
+  const cleared = { ...state, currentCard: null, currentGuess: null };
+  if (seat < state.players.length) return { ...cleared, currentPlayerIndex: seat };
+
+  if (state.roundNumber < ROUND_TYPES.length) {
+    return {
+      ...cleared,
+      currentPlayerIndex: 0,
+      roundNumber: state.roundNumber + 1,
+      roundType: ROUND_TYPES[state.roundNumber],
+      turnResults: [],
+    };
+  }
+
+  return {
+    ...cleared,
+    currentPlayerIndex: 0,
+    turnResults: [],
+    deck: state.deck.slice(9),
+    pyramidCards: state.deck.slice(0, 9),
+    pyramidRevealed: new Array(9).fill(false),
+    pyramidCurrentRow: 0,
+    pyramidResults: [],
+    phase: "pyramid",
+  };
+}
+
 export function gameReducer(state: GameState, action: GameAction): GameState {
   switch (action.type) {
     case "ADD_PLAYER": {
       const trimmed = action.name.trim();
-      if (!trimmed) return state;
+      if (!trimmed || state.players.length >= MAX_PLAYERS) return state;
       const duplicate = state.players.some(
         (p) => p.name.toLowerCase() === trimmed.toLowerCase()
       );
@@ -46,24 +94,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         players: state.players.filter((p) => p.id !== action.id),
       };
 
-    case "START_GAME": {
+    case "START_GAME":
       if (state.players.length < 2) return state;
-      const deck = shuffleDeck(createDeck());
-      return {
-        ...state,
-        deck,
-        currentPlayerIndex: 0,
-        roundNumber: 1,
-        phase: "playing",
-        turnResults: [],
-        currentCard: null,
-        currentGuess: null,
-        roundType: "smoke_or_fire",
-        playerCards: state.players.map(() => []),
-        pendingDrinkAssignments: [],
-        settings: action.settings ?? state.settings,
-      };
-    }
+      return dealGame(state.players, action.settings ?? state.settings);
 
     case "MAKE_GUESS": {
       console.log('[GC] MAKE_GUESS guard check', {
@@ -146,72 +179,33 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         currentCard: card,
         currentGuess: action.guess,
         turnResults: [...state.turnResults, result],
+        allResults: [...state.allResults, result],
         playerCards: updatedPlayerCards,
       };
     }
 
-    case "NEXT_TURN": {
-      const nextIndex = state.currentPlayerIndex + 1;
-      if (nextIndex >= state.players.length) {
-        return {
-          ...state,
-          phase: "round-complete",
-          currentCard: null,
-          currentGuess: null,
-        };
-      }
-      return {
-        ...state,
-        currentPlayerIndex: nextIndex,
-        currentCard: null,
-        currentGuess: null,
-      };
-    }
+    case "NEXT_TURN":
+      // Needs a drawn card, so a double tap cannot skip the next player.
+      if (state.phase !== "playing" || state.currentCard == null) return state;
+      return goToSeat(state, state.currentPlayerIndex + 1);
 
-    case "NEXT_ROUND": {
-      console.log('[GC] NEXT_ROUND before', {
-        playerCardsLengths: state.playerCards?.map(cards => cards.length),
-        roundNumber: state.roundNumber,
-      });
-      const nextRoundNumber = state.roundNumber + 1;
-      const roundTypeLookup: Record<number, GameState["roundType"]> = {
-        2: "higher_or_lower",
-        3: "inside_or_outside",
-        4: "guess_the_suit",
-      };
-      const newState: GameState = {
+    case "DROP_PLAYER": {
+      const seat = state.players.findIndex((p) => p.id === action.id);
+      if (seat === -1) return state;
+      const dropped: GameState = {
         ...state,
-        currentPlayerIndex: 0,
-        roundNumber: nextRoundNumber,
-        roundType: roundTypeLookup[nextRoundNumber] ?? "smoke_or_fire",
-        phase: "playing" as const,
-        turnResults: [],
-        currentCard: null,
-        currentGuess: null,
+        players: state.players.filter((_, i) => i !== seat),
+        playerCards: state.playerCards.filter((_, i) => i !== seat),
+        pyramidPendingAssigners: state.pyramidPendingAssigners.filter((a) => a.playerId !== action.id),
       };
-      console.log('[GC] NEXT_ROUND after', {
-        playerCardsLengths: newState.playerCards?.map(cards => cards.length),
-      });
-      return newState;
-    }
-
-    case "START_PYRAMID": {
-      let deck = [...state.deck];
-      const pyramidCards = [];
-      for (let i = 0; i < 9; i++) {
-        const [card, remaining] = drawCard(deck);
-        pyramidCards.push(card);
-        deck = remaining;
+      if (state.phase !== "playing" && state.phase !== "pyramid") return dropped;
+      if (dropped.players.length < 2) return { ...dropped, phase: "pyramid-complete" };
+      if (state.phase === "pyramid" || seat > state.currentPlayerIndex) return dropped;
+      if (seat < state.currentPlayerIndex) {
+        return { ...dropped, currentPlayerIndex: state.currentPlayerIndex - 1 };
       }
-      return {
-        ...state,
-        deck,
-        pyramidCards,
-        pyramidRevealed: new Array(9).fill(false),
-        pyramidCurrentRow: 0,
-        pyramidResults: [],
-        phase: "pyramid",
-      };
+      // It was their turn. The next player has slid into their seat.
+      return goToSeat(dropped, seat);
     }
 
     case "REVEAL_PYRAMID_ROW": {
@@ -302,24 +296,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         pendingDrinkAssignments: [...state.pendingDrinkAssignments, ...action.assignments],
       };
 
-      // Optionally advance turn (for atomic drink + turn advance in multiplayer)
+      // Assign and advance in one action, so a guest's second action cannot overwrite the first
       if (action.advanceTurn) {
-        const nextIndex = state.currentPlayerIndex + 1;
-        if (nextIndex >= state.players.length) {
-          newState = {
-            ...newState,
-            phase: "round-complete",
-            currentCard: null,
-            currentGuess: null,
-          };
-        } else {
-          newState = {
-            ...newState,
-            currentPlayerIndex: nextIndex,
-            currentCard: null,
-            currentGuess: null,
-          };
-        }
+        if (state.phase !== "playing" || state.currentCard == null) return state;
+        newState = goToSeat(newState, state.currentPlayerIndex + 1);
       }
 
       // Remove completed player from pending assigners (parallel assignment)
@@ -341,6 +321,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
 
     case "COMPLETE_PYRAMID":
       return { ...state, phase: "pyramid-complete" };
+
+    case "BACK_TO_SETUP":
+      return { ...initialState, players: state.players, settings: state.settings };
 
     case "RESET":
       nextPlayerId = 0;
