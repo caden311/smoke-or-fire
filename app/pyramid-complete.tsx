@@ -13,6 +13,7 @@ import { useGameState } from "../src/hooks/useGameState";
 import { usePhaseRoute } from "../src/hooks/usePhaseRoute";
 import { useQuit } from "../src/hooks/useQuit";
 import { fitDisplay, useScreen } from "../src/hooks/useScreen";
+import { shareText, SITE } from "../src/utils/share";
 import { tallyNight } from "../src/utils/tally";
 
 export default function FinalScreen() {
@@ -25,6 +26,7 @@ export default function FinalScreen() {
   const quit = useQuit();
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const leavingRef = useRef(false);
   usePhaseRoute("/pyramid-complete", state, isLoading || leavingRef.current);
 
@@ -66,6 +68,20 @@ export default function FinalScreen() {
       router.replace("/players");
       await dispatch({ type: "BACK_TO_SETUP" });
     });
+
+  const shareDamage = async () => {
+    const unit = dares ? (most === 1 ? "truth" : "truths") : most === 1 ? "drink" : "drinks";
+    const headline =
+      most === 0
+        ? "Nobody took a thing."
+        : losers.length > 2
+          ? `A ${losers.length}-way tie at ${most} ${unit} each.`
+          : `${losers.map((t) => t.player.name).join(" and ")} took ${most} ${unit}${losers.length > 1 ? " each" : ""}.`;
+    const result = await shareText(`Smoke or Fire: ${headline} Think you can call it better?`, `${SITE}/`);
+    if (result !== "copied") return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2500);
+  };
 
   const canDeal = !isMultiplayer || (isHost && roomPlayers.length >= 2);
 
@@ -115,6 +131,7 @@ export default function FinalScreen() {
             {isHost ? "Everyone else has left." : "Stay here to play again. The host deals."}
           </Body>
         )}
+        <Button title={copied ? "Copied" : "Share the damage"} kind="outline" onPress={shareDamage} style={{ marginTop: 6 }} />
         {isMultiplayer ? (
           <TextButton title={isHost ? "Close room" : "Leave"} color={C.bone} align="center" onPress={() => afterAd(quit)} />
         ) : (

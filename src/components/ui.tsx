@@ -1,5 +1,7 @@
 import React from "react";
 import {
+  Linking,
+  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -13,6 +15,7 @@ import {
 import { C, F } from "../../constants/theme";
 import { useScreen } from "../hooks/useScreen";
 import { lightHaptic } from "../utils/haptics";
+import { SITE } from "../utils/share";
 
 export function Screen({
   children,
@@ -157,6 +160,24 @@ export function TextButton({
     >
       <Text style={{ fontFamily: F.body, fontSize: fs(17), color }}>{title}</Text>
     </Pressable>
+  );
+}
+
+/** A link to a page of the site. On the web it is a real anchor, so search engines can follow it. */
+export function WebLink({ title, label, href }: { title: string; label?: string; href: string }) {
+  const { fs } = useScreen();
+  // On our own site, stay on it: previews and localhost should not jump to production.
+  const target = href.startsWith(SITE) ? href.slice(SITE.length) : href;
+  const web = Platform.OS === "web" ? { href: target } : { onPress: () => Linking.openURL(href) };
+  return (
+    <Text
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      style={{ fontFamily: F.body, fontSize: fs(16), lineHeight: 44, color: C.muted }}
+      {...web}
+    >
+      {title}
+    </Text>
   );
 }
 
