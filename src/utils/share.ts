@@ -1,6 +1,6 @@
 import { Platform, Share } from "react-native";
 
-export const SITE = "https://smokeorfire.vientapps.com";
+export const SITE = "https://smokeorfire.vient.org";
 
 /** Opens the share menu, or copies where there isn't one. Says which, so the button can confirm a copy. */
 export async function shareText(text: string, url: string): Promise<"shared" | "copied" | "failed"> {

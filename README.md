@@ -4,7 +4,7 @@ The classic drinking card game, playable on any device. Built with Expo / React 
 
 ## Live
 
-[smokeorfire.vientapps.com](https://smokeorfire.vientapps.com)
+[smokeorfire.vient.org](https://smokeorfire.vient.org)
 
 ## Tech Stack
 
