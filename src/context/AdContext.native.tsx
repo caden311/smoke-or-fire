@@ -2,6 +2,9 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { Platform } from "react-native";
 import { fetchRemoteConfig } from "../services/firebase";
 
+// The library is loaded with require so a build without it still runs. Types only, erased at build time.
+type Interstitial = import("react-native-google-mobile-ads").InterstitialAd;
+
 let InterstitialAd: any = null;
 let AdEventType: any = null;
 let requestTrackingPermissionsAsync: (() => Promise<{ status: string }>) | null = null;
@@ -51,8 +54,8 @@ interface AdProviderProps {
 export function AdProvider({ children }: AdProviderProps) {
   const [adsEnabled, setAdsEnabled] = useState(false);
   const [isAdLoaded, setIsAdLoaded] = useState(false);
-  const [interstitial, setInterstitial] = useState<InterstitialAd | null>(null);
-  const interstitialRef = useRef<InterstitialAd | null>(null);
+  const [interstitial, setInterstitial] = useState<Interstitial | null>(null);
+  const interstitialRef = useRef<Interstitial | null>(null);
   const loadWaitersRef = useRef<Array<(loaded: boolean) => void>>([]);
   const cleanupRef = useRef<(() => void) | null>(null);
 
