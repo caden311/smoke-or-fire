@@ -1,0 +1,64 @@
+@font-face { font-family: "Big Shoulders Display"; font-weight: 900; font-display: swap; src: url("/fonts/BigShouldersDisplay_900Black.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url("/fonts/Barlow_600SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 700; font-display: swap; src: url("/fonts/Barlow_700Bold.woff2") format("woff2"); }
+
+:root {
+  --soot: #15171a; --raised: #23272c; --smoke: #3d434a; --fire: #ff5a2b; --give: #ffc83d;
+  --take: #8cc2ff; --bone: #f4f3ef; --muted: #c3c8ce; --red: #d93a10;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--soot); color: var(--bone); font: 600 18px/1.6 "Barlow", system-ui, sans-serif; }
+a { color: var(--bone); text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--fire); }
+a:focus-visible { outline: 3px solid var(--give); outline-offset: 3px; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 0 24px; }
+
+.bar { background: var(--soot); }
+.bar .wrap { display: flex; align-items: center; justify-content: space-between; min-height: 72px; gap: 16px; }
+.logo { font: 900 28px/1 "Big Shoulders Display", Impact, sans-serif; text-transform: uppercase; text-decoration: none; }
+.logo b { color: var(--fire); font-weight: 900; }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 6px; background: var(--bone); color: var(--soot); font-weight: 700; text-decoration: none; white-space: nowrap; }
+.button:hover { background: #fff; }
+
+.hero { background: linear-gradient(90deg, var(--smoke) 50%, var(--fire) 50%); }
+.hero .wrap { padding-top: 56px; padding-bottom: 56px; }
+.hero .plate { background: var(--soot); padding: 28px 28px 24px; border-radius: 6px; }
+h1, h2, h3 { font-family: "Big Shoulders Display", Impact, sans-serif; font-weight: 900; text-transform: uppercase; line-height: 1; text-wrap: balance; }
+h1 { font-size: clamp(44px, 11vw, 76px); margin: 0 0 14px; }
+h2 { font-size: 42px; margin: 64px 0 14px; }
+h3 { font-size: 30px; margin: 0 0 6px; }
+p, ul, ol, table { margin: 0 0 18px; }
+.plate p:last-child { margin: 0; }
+li { margin-bottom: 8px; }
+.muted { color: var(--muted); }
+.give { color: var(--give); } .take { color: var(--take); }
+
+.round { display: grid; grid-template-columns: 132px 1fr; gap: 24px; padding: 26px 0; border-top: 1px solid #3a4047; align-items: start; }
+.round p:last-child { margin: 0; }
+.cards { display: flex; gap: 8px; }
+.card { width: 62px; height: 88px; border-radius: 6px; background: #fff; color: var(--soot); font: 900 34px/1 "Big Shoulders Display", Impact, sans-serif; padding: 8px; display: flex; flex-direction: column; justify-content: space-between; }
+.card i { font: normal 26px/1 "Apple Symbols", "Segoe UI Symbol", "DejaVu Sans", sans-serif; align-self: flex-end; }
+.card.red { color: var(--red); }
+.card.back { background: linear-gradient(90deg, var(--fire) 50%, var(--smoke) 50%); border: 4px solid var(--bone); }
+
+.pyramid { display: grid; gap: 8px; margin: 24px 0; padding: 0; list-style: none; }
+.pyramid li { display: grid; grid-template-columns: 96px 1fr 96px; align-items: center; margin: 0; }
+.pyramid b { font: 900 26px/1 "Big Shoulders Display", Impact, sans-serif; text-transform: uppercase; }
+.pyramid span { display: flex; justify-content: center; gap: 8px; }
+.pyramid i { width: 40px; height: 54px; border-radius: 4px; background: var(--smoke); }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 12px 14px 12px 0; border-top: 1px solid #3a4047; }
+thead th { border-top: 0; color: var(--muted); }
+.cta { background: var(--fire); color: var(--soot); margin-top: 72px; }
+.cta .wrap { padding-top: 44px; padding-bottom: 44px; }
+.cta h2 { margin: 0 0 8px; }
+.cta .button { background: var(--soot); color: var(--bone); margin-top: 6px; }
+footer .wrap { padding-top: 28px; padding-bottom: 48px; display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 16px; }
+footer a { color: var(--muted); min-height: 32px; }
+@media (max-width: 520px) {
+  .round { grid-template-columns: 1fr; gap: 14px; }
+  .pyramid li { grid-template-columns: 78px 1fr 0; }
+  h2 { font-size: 36px; margin-top: 52px; }
+}

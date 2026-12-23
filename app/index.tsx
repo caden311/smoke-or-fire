@@ -1,45 +1,20 @@
 import React, { useEffect } from "react";
-import { Linking, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { C } from "../constants/theme";
-import { Body, Button, Display, Screen, TextButton } from "../src/components/ui";
+import { Body, Button, Display, Screen, WebLink } from "../src/components/ui";
 import { useMultiplayer } from "../src/context/MultiplayerContext";
 import { useScreen } from "../src/hooks/useScreen";
+import { SITE } from "../src/utils/share";
 
 export default function Home() {
   const { isFirebaseReady, roomClosed, clearRoomClosed } = useMultiplayer();
   const { s, top, bottom, pad } = useScreen();
 
+  // The rest of the page's head is in public/index.html.
   useEffect(() => {
-    if (Platform.OS !== "web") return;
-    document.title = "Smoke or Fire - Free Card Drinking Game | Play Online";
-    const meta = (name: string, content: string, property?: boolean) => {
-      const attr = property ? "property" : "name";
-      let el = document.querySelector(`meta[${attr}="${name}"]`) as HTMLMetaElement | null;
-      if (!el) {
-        el = document.createElement("meta");
-        el.setAttribute(attr, name);
-        document.head.appendChild(el);
-      }
-      el.content = content;
-    };
-    meta("description", "Play the classic Smoke or Fire card drinking game online with friends. Guess smoke or fire, higher or lower, inside or outside, and the suit. Free multiplayer support.");
-    meta("og:type", "website", true);
-    meta("og:url", "https://smokeorfire.vientapps.com/", true);
-    meta("og:title", "Smoke or Fire - Free Card Drinking Game", true);
-    meta("og:description", "Play the classic Smoke or Fire card drinking game online with friends. Free multiplayer, no downloads required.", true);
-    meta("og:site_name", "Smoke or Fire", true);
-    meta("twitter:card", "summary");
-    meta("twitter:title", "Smoke or Fire - Free Card Drinking Game");
-    meta("twitter:description", "Play the classic Smoke or Fire card drinking game online with friends. Free multiplayer, no downloads required.");
-    let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
-    if (!canonical) {
-      canonical = document.createElement("link");
-      canonical.rel = "canonical";
-      document.head.appendChild(canonical);
-    }
-    canonical.href = "https://smokeorfire.vientapps.com/";
+    if (Platform.OS === "web") document.title = "Smoke or Fire: Free Online Card Drinking Game";
   }, []);
 
   const open = (route: "/players" | "/join") => {
@@ -79,8 +54,18 @@ export default function Home() {
         <Button title="Pass one phone around" onPress={() => open("/players")} />
         {isFirebaseReady && <Button title="Everyone on their own phone" kind="outline" onPress={() => open("/join")} />}
       </View>
-      <View style={{ paddingBottom: Math.max(0, bottom - 16) }}>
-        <TextButton title="Created by Vient" align="center" onPress={() => Linking.openURL("https://vient.org/")} />
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-between",
+          paddingHorizontal: pad,
+          paddingBottom: Math.max(0, bottom - 16),
+        }}
+      >
+        <WebLink title="How to play" href={`${SITE}/rules`} />
+        <WebLink title="Ride the Bus" href={`${SITE}/ride-the-bus`} />
+        <WebLink title="Privacy" href={`${SITE}/privacy`} />
+        <WebLink title="Vient" label="Created by Vient" href="https://vient.org/" />
       </View>
     </Screen>
   );

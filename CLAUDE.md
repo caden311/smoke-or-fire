@@ -203,6 +203,18 @@ Always use `router.replace()` (not `push`) to keep back stack flat.
 [FB] normalizeGameState — Shows array normalization
 ```
 
+## Website Pages
+
+The web build is also a search-facing site. Everything in `public/` is copied to the site as is.
+
+- `public/index.html` is the Expo page template: the head tags, and a plain HTML copy of the home screen that `app/_layout.tsx` removes once fonts load. Keep its words in step with `app/index.tsx`
+- `rules.html`, `ride-the-bus.html`, `no-alcohol.html` and `privacy.html` are hand-written and share `pages.css`. They are served without `.html`. A new page also goes in `sitemap.xml` and the footers
+- The rules pages describe the real game. If ties, aces or the pyramid change in `GameContext.tsx`, update them
+- `404.html` makes unknown addresses a real 404, so every new app route needs a line in `public/_redirects`
+- `privacy.html` must match what the site loads. Update it before turning on ads or adding any script
+- Share text goes through `src/utils/share.ts`
+- To test routing as Cloudflare serves it: `npm run build:web`, then `npx wrangler pages dev dist`
+
 ## Styling Conventions
 
 - One dark look, no themes. Colors live in `constants/theme.ts` and each has one job: smoke and fire are the two calls, yellow is give, blue is take, bone is the main button

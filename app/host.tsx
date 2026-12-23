@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Platform, ScrollView, Share, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { C } from "../constants/theme";
 import ModePicker from "../src/components/ModePicker";
@@ -10,6 +10,7 @@ import { useRemoteGame } from "../src/context/RemoteGameContext";
 import { useSettings } from "../src/context/SettingsContext";
 import { useQuit } from "../src/hooks/useQuit";
 import { useScreen } from "../src/hooks/useScreen";
+import { shareText, SITE } from "../src/utils/share";
 
 /** The lobby, for the host and everyone who joined. */
 export default function Lobby() {
@@ -41,20 +42,13 @@ export default function Lobby() {
   };
 
   const share = async () => {
-    const deepLink = `smoke-or-fire://join?room=${roomCode}`;
-    const webLink = `https://smokeorfire.vientapps.com/join?room=${roomCode}`;
-    const message = `Join my Smoke or Fire game!\n\nRoom code: ${roomCode}\n\nIn the app: ${deepLink}\nIn a browser: ${webLink}`;
-    try {
-      if (Platform.OS === "web") {
-        await navigator.clipboard.writeText(message);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2500);
-      } else {
-        await Share.share({ message, title: "Join Smoke or Fire" });
-      }
-    } catch (error) {
-      console.log("[HOST] Share error:", error);
-    }
+    const result = await shareText(
+      `Smoke or Fire is on. Tap to join, room code ${roomCode}.`,
+      `${SITE}/join?room=${roomCode}`,
+    );
+    if (result !== "copied") return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2500);
   };
 
   if (!roomCode) return <PaddedScreen>{null}</PaddedScreen>;

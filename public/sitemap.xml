@@ -2,7 +2,22 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://smokeorfire.vientapps.com/</loc>
-    <changefreq>monthly</changefreq>
-    <priority>1.0</priority>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://smokeorfire.vientapps.com/rules</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://smokeorfire.vientapps.com/ride-the-bus</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://smokeorfire.vientapps.com/no-alcohol</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://smokeorfire.vientapps.com/privacy</loc>
+    <lastmod>2026-12-23</lastmod>
   </url>
 </urlset>

@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
+import { Platform } from "react-native";
 import { useFonts } from "expo-font";
 // Kept in the repo: Cloudflare Pages drops anything built under a node_modules path.
 import Barlow_600SemiBold from "../assets/fonts/Barlow_600SemiBold.ttf";
@@ -22,7 +23,10 @@ export default function RootLayout() {
   const ready = loaded || !!error;
 
   useEffect(() => {
-    if (ready) SplashScreen.hideAsync();
+    if (!ready) return;
+    SplashScreen.hideAsync();
+    // The plain HTML home screen from public/index.html.
+    if (Platform.OS === "web") document.getElementById("first")?.remove();
   }, [ready]);
 
   if (!ready) return null;
