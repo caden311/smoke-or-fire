@@ -1,25 +1,15 @@
-import React, { useState, useEffect } from "react";
-import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, Pressable, Linking } from "react-native";
+import React, { useEffect } from "react";
+import { Linking, Platform, View } from "react-native";
 import { router } from "expo-router";
-import { LinearGradient } from "expo-linear-gradient";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { useGame } from "../src/context/GameContext";
+import { StatusBar } from "expo-status-bar";
+import { C } from "../constants/theme";
+import { Body, Button, Display, Screen, TextButton } from "../src/components/ui";
 import { useMultiplayer } from "../src/context/MultiplayerContext";
-import { useSettings } from "../src/context/SettingsContext";
-import { useTheme } from "../src/context/ThemeContext";
-import PlayerInput from "../src/components/PlayerInput";
-import PlayerList from "../src/components/PlayerList";
-import ActionButton from "../src/components/ActionButton";
-import { useResponsive } from "../src/hooks/useResponsive";
+import { useScreen } from "../src/hooks/useScreen";
 
-export default function PlayerRegistration() {
-  const { state, dispatch } = useGame();
-  const { isFirebaseReady, hostGame } = useMultiplayer();
-  const { settings } = useSettings();
-  const { colors } = useTheme();
-  const { fs, sh, sw } = useResponsive();
-  const [isHosting, setIsHosting] = useState(false);
-  const [showInputError, setShowInputError] = useState(false);
+export default function Home() {
+  const { isFirebaseReady, roomClosed, clearRoomClosed } = useMultiplayer();
+  const { s, top, bottom, pad } = useScreen();
 
   useEffect(() => {
     if (Platform.OS !== "web") return;
@@ -52,205 +42,46 @@ export default function PlayerRegistration() {
     canonical.href = "https://smokeorfire.vientapps.com/";
   }, []);
 
-  const handleAddPlayer = (name: string) => {
-    dispatch({ type: "ADD_PLAYER", name });
-    setShowInputError(false);
-  };
-
-  const handleRemovePlayer = (id: string) => {
-    dispatch({ type: "REMOVE_PLAYER", id });
-  };
-
-  const handleStartGame = () => {
-    if (state.players.length < 2) {
-      setShowInputError(true);
-      return;
-    }
-    dispatch({ type: "START_GAME", settings });
-    router.replace("/game");
-  };
-
-  const handleOpenSettings = () => {
-    router.replace("/settings");
-  };
-
-  const handleHostGame = async () => {
-    const name = state.players[0]?.name || "Host";
-    setIsHosting(true);
-    try {
-      await hostGame(name);
-      router.replace("/host");
-    } catch (error) {
-      setIsHosting(false);
-    }
-  };
-
-  const handleJoinGame = () => {
-    router.replace("/join");
+  const open = (route: "/players" | "/join") => {
+    clearRoomClosed();
+    router.replace(route);
   };
 
   return (
-    <LinearGradient
-      colors={[colors.background, colors.backgroundGradientEnd]}
-      style={styles.gradient}
-    >
-      <SafeAreaView style={styles.container}>
-        <KeyboardAvoidingView
-          style={styles.content}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+    <Screen>
+      <StatusBar style="light" />
+      <View accessible accessibilityRole="header" accessibilityLabel="Smoke or Fire">
+        <View style={{ height: top + s(205), backgroundColor: C.smoke, justifyContent: "flex-end", paddingHorizontal: pad }}>
+          <Display size={s(128)}>Smoke</Display>
+        </View>
+        <View
+          style={{
+            height: s(230),
+            backgroundColor: C.fire,
+            flexDirection: "row",
+            justifyContent: "space-between",
+            paddingHorizontal: pad,
+            paddingTop: s(6),
+          }}
         >
-          <View style={[styles.header, { marginBottom: sh(32) }]}>
-            <Text style={[styles.title, { fontSize: fs(40) }]}>
-              <Text style={[styles.titleSmoke, { color: colors.textPrimary }]}>SMOKE </Text>
-              <Text style={[styles.titleOr, { fontSize: fs(28), color: colors.textSecondary }]}>OR </Text>
-              <Text style={[styles.titleFire, { color: colors.fire }]}>FIRE</Text>
-            </Text>
-            <Text style={[styles.subtitle, { fontSize: fs(16), color: colors.textSecondary }]}>
-              {state.players.length} player{state.players.length !== 1 ? "s" : ""} added
-            </Text>
-          </View>
-
-          <View style={styles.inputRow}>
-            <View style={{ flex: 1 }}>
-              <PlayerInput onAdd={handleAddPlayer} showError={showInputError} />
-            </View>
-            <Pressable
-              onPress={handleOpenSettings}
-              style={[styles.settingsButton, { backgroundColor: colors.surface }]}
-            >
-              <Text style={[styles.settingsIcon, { fontSize: fs(24), color: colors.textSecondary }]}>&#9881;</Text>
-            </Pressable>
-          </View>
-
-          <PlayerList
-            players={state.players}
-            onRemove={handleRemovePlayer}
-          />
-
-          <View style={styles.footer}>
-            <ActionButton
-              title={isFirebaseReady ? "Start Local Game" : "Start Game"}
-              onPress={handleStartGame}
-            />
-
-            {isFirebaseReady && (
-              <View style={[styles.multiplayerSection, { marginTop: sh(24) }]}>
-                <View style={styles.dividerRow}>
-                  <View style={[styles.dividerLine, { backgroundColor: colors.divider }]} />
-                  <Text style={[styles.dividerText, { fontSize: fs(12), color: colors.textMuted }]}>
-                    OR PLAY ONLINE
-                  </Text>
-                  <View style={[styles.dividerLine, { backgroundColor: colors.divider }]} />
-                </View>
-
-                <View style={[styles.multiplayerButtons, { gap: sw(12), marginTop: sh(16) }]}>
-                  <ActionButton
-                    title="Host Game"
-                    variant="success"
-                    onPress={handleHostGame}
-                    disabled={isHosting || state.players.length === 0}
-                    style={{ flex: 1 }}
-                    textStyle={{ textAlign: "center" }}
-                  />
-                  <ActionButton
-                    title="Join Game"
-                    variant="ghost"
-                    onPress={handleJoinGame}
-                    style={{ flex: 1 }}
-                    textStyle={{ textAlign: "center" }}
-                  />
-                </View>
-                {state.players.length === 0 && (
-                  <Text style={[styles.hostHint, { fontSize: fs(11), marginTop: sh(8), color: colors.textMuted }]}>
-                    Add your name above to host a game
-                  </Text>
-                )}
-              </View>
-            )}
-          </View>
-
-          <Pressable
-            onPress={() => Linking.openURL("https://vient.org/")}
-            style={styles.attribution}
-          >
-            <Text style={[styles.attributionText, { fontSize: fs(11), color: colors.textMuted }]}>
-              Created by Vient
-            </Text>
-          </Pressable>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </LinearGradient>
+          <Display size={s(44)} color={C.ink} style={{ marginTop: s(8) }}>
+            or
+          </Display>
+          <Display size={s(128)} color={C.ink}>
+            Fire
+          </Display>
+        </View>
+      </View>
+      <View style={{ flex: 1, justifyContent: "flex-end", gap: s(12), paddingHorizontal: pad, paddingBottom: s(4) }}>
+        <Body color={roomClosed ? C.give : C.muted}>
+          {roomClosed ? "The host ended that game." : "Call the card. Get it right and someone else drinks."}
+        </Body>
+        <Button title="Pass one phone around" onPress={() => open("/players")} />
+        {isFirebaseReady && <Button title="Everyone on their own phone" kind="outline" onPress={() => open("/join")} />}
+      </View>
+      <View style={{ paddingBottom: Math.max(0, bottom - 16) }}>
+        <TextButton title="Created by Vient" align="center" onPress={() => Linking.openURL("https://vient.org/")} />
+      </View>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  gradient: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: 24,
-    paddingTop: 20,
-  },
-  header: {
-    alignItems: "center",
-  },
-  inputRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-  },
-  settingsButton: {
-    width: 50,
-    height: 50,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 12,
-  },
-  settingsIcon: {},
-  title: {
-    fontWeight: "900",
-    letterSpacing: 4,
-    marginBottom: 8,
-  },
-  titleSmoke: {},
-  titleOr: {},
-  titleFire: {},
-  subtitle: {},
-  footer: {
-    paddingVertical: 20,
-    alignItems: "center",
-  },
-  multiplayerSection: {
-    width: "100%",
-  },
-  dividerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-  },
-  dividerText: {
-    marginHorizontal: 12,
-    fontWeight: "600",
-    letterSpacing: 1,
-  },
-  multiplayerButtons: {
-    flexDirection: "row",
-  },
-  hostHint: {
-    textAlign: "center",
-  },
-  attribution: {
-    alignItems: "center",
-    paddingBottom: 12,
-  },
-  attributionText: {
-    textDecorationLine: "underline",
-  },
-});

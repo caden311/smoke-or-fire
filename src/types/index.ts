@@ -10,6 +10,9 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   gameMode: 'drink',
 };
 
+/** 4 cards each plus the 9 card pyramid has to fit in one deck. */
+export const MAX_PLAYERS = 10;
+
 export type Suit = "hearts" | "diamonds" | "clubs" | "spades";
 export type CardColor = "red" | "black";
 export type Value =
@@ -50,6 +53,7 @@ export interface TurnResult {
   drinks: number;
 }
 
+// "round-complete" is no longer entered. It stays so a room hosted by an older app still types.
 export type GamePhase = "registration" | "playing" | "round-complete" | "pyramid" | "pyramid-complete";
 
 export interface PyramidMatch {
@@ -92,6 +96,8 @@ export interface GameState {
   roundNumber: number;
   phase: GamePhase;
   turnResults: TurnResult[];
+  /** Every turn of the night, for the final tally. turnResults only holds the current round. */
+  allResults: TurnResult[];
   currentCard: Card | null;
   currentGuess: Guess | null;
   roundType: RoundType;
@@ -111,8 +117,8 @@ export type GameAction =
   | { type: "START_GAME"; settings?: GameSettings }
   | { type: "MAKE_GUESS"; guess: Guess }
   | { type: "NEXT_TURN" }
-  | { type: "NEXT_ROUND" }
-  | { type: "START_PYRAMID" }
+  | { type: "DROP_PLAYER"; id: string }
+  | { type: "BACK_TO_SETUP" }
   | { type: "REVEAL_PYRAMID_ROW" }
   | { type: "RESET" }
   | { type: "SYNC_STATE"; state: GameState }

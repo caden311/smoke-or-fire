@@ -13,7 +13,7 @@ import {
   getDb,
   ref,
 } from "./firebase";
-import { GameState, GameAction, Player, Card, DEFAULT_GAME_SETTINGS, GameSettings } from "../types";
+import { GameState, GameAction, Player, Card, DEFAULT_GAME_SETTINGS, GameSettings, MAX_PLAYERS } from "../types";
 
 // Firebase doesn't store empty arrays - they come back as undefined
 // Firebase may also convert arrays to objects with numeric keys
@@ -53,6 +53,7 @@ function normalizeGameState(state: GameState | null): GameState | null {
     pyramidDrinks: (toArray(rawSettings.pyramidDrinks).length === 5
       ? toArray(rawSettings.pyramidDrinks)
       : DEFAULT_GAME_SETTINGS.pyramidDrinks) as GameSettings["pyramidDrinks"],
+    gameMode: rawSettings.gameMode ?? DEFAULT_GAME_SETTINGS.gameMode,
   };
 
   return {
@@ -63,6 +64,7 @@ function normalizeGameState(state: GameState | null): GameState | null {
     players: toArray(state.players),
     deck: toArray(state.deck),
     turnResults: toArray(state.turnResults),
+    allResults: toArray(state.allResults),
     playerCards: normalizedPlayerCards,
     pyramidCards: toArray(state.pyramidCards),
     pyramidRevealed: toArray(state.pyramidRevealed),
@@ -162,6 +164,10 @@ export async function joinRoom(
   const room = snapshot.val() as Room;
   if (room.status !== "waiting") {
     throw new Error("Game already in progress");
+  }
+
+  if (Object.keys(room.players || {}).length >= MAX_PLAYERS) {
+    throw new Error("That room is full");
   }
 
   // Check for duplicate names

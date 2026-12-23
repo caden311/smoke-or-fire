@@ -1,269 +1,132 @@
-import React, { useRef, useState, useEffect } from "react";
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
+import React, { useRef, useState } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { LinearGradient } from "expo-linear-gradient";
-import { SafeAreaView } from "react-native-safe-area-context";
-import Animated, { FadeInDown } from "react-native-reanimated";
-import { useMultiplayer } from "../src/context/MultiplayerContext";
-import { useGameState } from "../src/hooks/useGameState";
-import { useGameActions } from "../src/hooks/useGameActions";
+import { StatusBar } from "expo-status-bar";
+import { C } from "../constants/theme";
+import { Body, Button, Display, PaddedScreen, Screen, TextButton } from "../src/components/ui";
 import { useAds } from "../src/context/AdContext";
-import { useTheme } from "../src/context/ThemeContext";
+import { dealGame } from "../src/context/GameContext";
+import { useMultiplayer } from "../src/context/MultiplayerContext";
 import { useSettings } from "../src/context/SettingsContext";
-import ActionButton from "../src/components/ActionButton";
-import { useResponsive } from "../src/hooks/useResponsive";
+import { useGameActions } from "../src/hooks/useGameActions";
+import { useGameState } from "../src/hooks/useGameState";
+import { usePhaseRoute } from "../src/hooks/usePhaseRoute";
+import { useQuit } from "../src/hooks/useQuit";
+import { fitDisplay, useScreen } from "../src/hooks/useScreen";
+import { tallyNight } from "../src/utils/tally";
 
-export default function PyramidComplete() {
-  const { leaveGame } = useMultiplayer();
+export default function FinalScreen() {
   const { state, isLoading } = useGameState();
+  const { isMultiplayer, isHost, players: roomPlayers, startMultiplayerGame } = useMultiplayer();
   const { dispatch } = useGameActions();
-  const { showInterstitialAd } = useAds();
-  const { colors } = useTheme();
   const { settings } = useSettings();
-  const isChallenge = settings.gameMode === 'challenge';
-  const { fs, sw, sh } = useResponsive();
-  const isNavigatingRef = useRef(false);
-  const [isNavigating, setIsNavigating] = useState(false);
+  const { showInterstitialAd } = useAds();
+  const { width, s, pad } = useScreen();
+  const quit = useQuit();
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const leavingRef = useRef(false);
+  usePhaseRoute("/pyramid-complete", state, isLoading || leavingRef.current);
 
-  // Navigate when phase changes (e.g., host resets the game)
-  useEffect(() => {
-    if (!state) return;
-    if (state.phase === "registration") {
-      router.replace("/");
+  if (isLoading || !state || state.phase !== "pyramid-complete") return <Screen>{null}</Screen>;
+
+  const dares = state.settings.gameMode === "challenge";
+  const standings = tallyNight(state);
+  const most = standings[0]?.took ?? 0;
+  const losers = standings.filter((t) => t.took === most);
+  const title = most === 0 ? "Nobody" : losers.length > 2 ? "A tie" : losers.map((t) => t.player.name).join(" + ");
+  const row = s(standings.length > 5 ? 40 : 58);
+  // On one phone the pyramid's gives are called out loud, so the app can't know who took them.
+  const looseGives = !isMultiplayer && state.pyramidResults.some((r) => r.action === "give" && r.matches.length > 0);
+
+  const afterAd = async (next: () => void | Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await showInterstitialAd();
+      await next();
+    } catch (error) {
+      console.warn("[FINAL] Could not continue", error);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
-  }, [state?.phase]);
-
-  // Show loading state
-  if (isLoading || !state) {
-    return (
-      <LinearGradient colors={[colors.background, colors.backgroundGradientEnd]} style={styles.gradient}>
-        <SafeAreaView style={styles.container}>
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={colors.textSecondary} />
-            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading results...</Text>
-          </View>
-        </SafeAreaView>
-      </LinearGradient>
-    );
-  }
-
-  // Compute per-player totals from pyramid results (potential drinks)
-  const playerTotals = state.players.map((player) => {
-    let gave = 0;
-    let took = 0;
-    for (const result of state.pyramidResults) {
-      for (const match of result.matches) {
-        if (match.player.id === player.id) {
-          if (match.action === "give") {
-            gave += match.drinks;
-          } else {
-            took += match.drinks;
-          }
-        }
-      }
-    }
-    return { player, gave, took };
-  });
-
-  // Compute actual drink assignments received per player
-  const drinksReceived = state.players.map((player) => {
-    const received = state.pendingDrinkAssignments.filter(
-      (a) => a.toPlayerId === player.id && a.roundNumber === 5
-    );
-    const totalReceived = received.reduce((sum, a) => sum + a.amount, 0);
-    const fromPlayers = received.map((a) => ({
-      fromName: a.fromPlayerName,
-      amount: a.amount,
-    }));
-    return { player, totalReceived, fromPlayers };
-  });
-
-  // Get all pyramid drink assignments for the arrow-style display
-  const pyramidAssignments = state.pendingDrinkAssignments.filter(
-    (a) => a.roundNumber === 5 && a.amount > 0
-  );
-
-  const handlePlayAgain = async () => {
-    if (isNavigatingRef.current) return;
-    isNavigatingRef.current = true;
-    setIsNavigating(true);
-    await showInterstitialAd();
-    await leaveGame();
-    dispatch({ type: "RESET" });
-    router.replace("/");
   };
 
+  const again = () =>
+    afterAd(async () => {
+      if (isMultiplayer) await startMultiplayerGame(dealGame(roomPlayers.map(({ id, name }) => ({ id, name })), settings));
+      else await dispatch({ type: "START_GAME", settings });
+    });
+
+  const changePlayers = () =>
+    afterAd(async () => {
+      leavingRef.current = true;
+      router.replace("/players");
+      await dispatch({ type: "BACK_TO_SETUP" });
+    });
+
+  const canDeal = !isMultiplayer || (isHost && roomPlayers.length >= 2);
+
   return (
-    <LinearGradient
-      colors={[colors.background, colors.backgroundGradientEnd]}
-      style={styles.gradient}
-    >
-      <SafeAreaView style={styles.container}>
-        <View style={[styles.content, { paddingHorizontal: sw(24) }]}>
-          {/* Header */}
-          <View style={styles.header}>
-            <Text style={[styles.title, { fontSize: fs(28), color: colors.textPrimary }]}>PYRAMID COMPLETE</Text>
+    <PaddedScreen>
+      <StatusBar style="light" />
+      <Body size={19} color={C.muted} style={{ marginTop: s(24) }}>
+        {dares ? "Told the most truths" : "Drank the most tonight"}
+      </Body>
+      <Display heading size={fitDisplay(title, s(96), width - pad * 2)} color={C.take}>
+        {title}
+      </Display>
+      <View style={[styles.row, { marginTop: s(16) }]}>
+        <View style={{ flex: 1 }} />
+        <Body color={C.muted} style={styles.number}>
+          Took
+        </Body>
+        <Body color={C.muted} style={styles.number}>
+          Gave
+        </Body>
+      </View>
+      <ScrollView style={{ flex: 1 }}>
+        {standings.map((t) => (
+          <View key={t.player.id} style={[styles.row, styles.standing, { height: row }]} accessible>
+            <Body bold size={21} style={{ flex: 1 }}>
+              {t.player.name}
+            </Body>
+            <Display size={row * 0.7} color={C.take} style={styles.number}>
+              {t.took}
+            </Display>
+            <Display size={row * 0.7} color={C.give} style={styles.number}>
+              {t.gave}
+            </Display>
           </View>
-
-          {/* Player results */}
-          <ScrollView
-            style={styles.resultsList}
-            showsVerticalScrollIndicator={false}
-          >
-            {playerTotals.map((entry, index) => {
-              const received = drinksReceived.find(r => r.player.id === entry.player.id);
-              return (
-                <Animated.View
-                  key={entry.player.id}
-                  entering={FadeInDown.delay(index * 100).duration(300)}
-                  style={[styles.resultRow, { paddingHorizontal: sw(16), paddingVertical: sh(14), backgroundColor: colors.surface }]}
-                >
-                  <View style={styles.playerInfo}>
-                    <Text style={[styles.playerName, { fontSize: fs(18), color: colors.textPrimary }]}>{entry.player.name}</Text>
-                    {received && received.totalReceived > 0 && (
-                      <Text style={[styles.receivedText, { fontSize: fs(12), color: colors.textSecondary }]}>
-                        Received {received.totalReceived} {isChallenge ? (received.totalReceived === 1 ? 'dare' : 'dares') : (received.totalReceived === 1 ? 'drink' : 'drinks')} from {received.fromPlayers.map(f => f.fromName).join(", ")}
-                      </Text>
-                    )}
-                  </View>
-                  <View style={styles.badges}>
-                    <View style={[styles.badge, { backgroundColor: colors.success, paddingHorizontal: sw(10), paddingVertical: sh(4) }]}>
-                      <Text style={[styles.badgeText, { fontSize: fs(12) }]}>
-                        {isChallenge ? `Gave ${entry.gave} dare${entry.gave !== 1 ? 's' : ''}` : `Gave ${entry.gave}`}
-                      </Text>
-                    </View>
-                    <View style={[styles.badge, { backgroundColor: colors.fire, paddingHorizontal: sw(10), paddingVertical: sh(4) }]}>
-                      <Text style={[styles.badgeText, { fontSize: fs(12) }]}>
-                        {isChallenge ? `Told ${entry.took} truth${entry.took !== 1 ? 's' : ''}` : `Took ${entry.took}`}
-                      </Text>
-                    </View>
-                  </View>
-                </Animated.View>
-              );
-            })}
-
-            {/* Drinks Given Section */}
-            {pyramidAssignments.length > 0 && (
-              <View style={[styles.drinksSection, { marginTop: sh(20), paddingTop: sh(16), borderTopColor: colors.divider }]}>
-                <Text style={[styles.drinksSectionTitle, { fontSize: fs(14), marginBottom: sh(12), color: colors.textSecondary }]}>
-                  {isChallenge ? 'Dares Given' : 'Drinks Given'}
-                </Text>
-                {pyramidAssignments.map((assignment, index) => (
-                  <Animated.View
-                    key={assignment.id}
-                    entering={FadeInDown.delay(playerTotals.length * 100 + index * 80).duration(250)}
-                    style={[styles.drinkRow, { paddingHorizontal: sw(16), paddingVertical: sh(10), backgroundColor: colors.surface }]}
-                  >
-                    <Text style={[styles.drinkText, { fontSize: fs(16), color: colors.textPrimary }]}>
-                      {assignment.fromPlayerName} → {assignment.toPlayerName}
-                    </Text>
-                    <Text style={[styles.drinkAmount, { fontSize: fs(14), color: colors.accent }]}>
-                      {assignment.amount} {assignment.amount === 1 ? (isChallenge ? 'dare' : 'drink') : (isChallenge ? 'dares' : 'drinks')}
-                    </Text>
-                  </Animated.View>
-                ))}
-              </View>
-            )}
-          </ScrollView>
-
-          {/* Play Again */}
-          <View style={styles.footer}>
-            <ActionButton
-              title={isNavigating ? "Loading..." : "Play Again"}
-              variant="primary"
-              onPress={handlePlayAgain}
-              disabled={isNavigating}
-            />
-          </View>
-        </View>
-      </SafeAreaView>
-    </LinearGradient>
+        ))}
+        {looseGives && (
+          <Body size={15} color={C.muted} style={{ marginTop: s(10) }}>
+            Pyramid drinks were handed out aloud, so they only count under Gave.
+          </Body>
+        )}
+      </ScrollView>
+      <View style={{ gap: s(4), marginTop: s(12) }}>
+        {canDeal ? (
+          <Button title="Same crew, new deck" onPress={again} disabled={busy} />
+        ) : (
+          <Body style={{ marginBottom: s(8) }}>
+            {isHost ? "Everyone else has left." : "Stay here to play again. The host deals."}
+          </Body>
+        )}
+        {isMultiplayer ? (
+          <TextButton title={isHost ? "Close room" : "Leave"} color={C.bone} align="center" onPress={() => afterAd(quit)} />
+        ) : (
+          <TextButton title="Change players" color={C.bone} align="center" onPress={changePlayers} />
+        )}
+      </View>
+    </PaddedScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  gradient: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
-    paddingTop: 20,
-  },
-  header: {
-    alignItems: "center",
-    marginBottom: 24,
-  },
-  title: {
-    fontWeight: "900",
-    letterSpacing: 3,
-  },
-  resultsList: {
-    flex: 1,
-  },
-  resultRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderRadius: 12,
-    marginBottom: 8,
-  },
-  playerInfo: {
-    flex: 1,
-  },
-  playerName: {
-    fontWeight: "700",
-  },
-  receivedText: {
-    marginTop: 2,
-  },
-  badges: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  badge: {
-    borderRadius: 8,
-  },
-  badgeText: {
-    color: "#FFFFFF",
-    fontWeight: "800",
-    letterSpacing: 1,
-  },
-  footer: {
-    paddingVertical: 20,
-    alignItems: "center",
-  },
-  loadingContainer: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  loadingText: {
-    marginTop: 16,
-    fontSize: 18,
-  },
-  drinksSection: {
-    borderTopWidth: 1,
-  },
-  drinksSectionTitle: {
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 2,
-    textAlign: "center",
-  },
-  drinkRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderRadius: 10,
-    marginBottom: 6,
-  },
-  drinkText: {
-    fontWeight: "600",
-  },
-  drinkAmount: {
-    fontWeight: "700",
-  },
+  row: { flexDirection: "row", alignItems: "center" },
+  standing: { borderTopWidth: 1, borderTopColor: C.line },
+  number: { width: 72, textAlign: "right" },
 });

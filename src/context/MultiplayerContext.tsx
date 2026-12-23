@@ -33,6 +33,10 @@ interface MultiplayerContextValue {
   playerId: string;
   isHost: boolean;
 
+  /** The host closed the room while we were in it. */
+  roomClosed: boolean;
+  clearRoomClosed: () => void;
+
   // Room state
   room: Room | null;
   players: RoomPlayer[];
@@ -56,6 +60,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [room, setRoom] = useState<Room | null>(null);
   const [isHost, setIsHost] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<"disconnected" | "connecting" | "connected">("disconnected");
+  const [roomClosed, setRoomClosed] = useState(false);
   const [multiplayerEnabled, setMultiplayerEnabled] = useState(false);
 
   const unsubscribeRoomRef = useRef<(() => void) | null>(null);
@@ -119,6 +124,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         // Room was deleted
         setRoom(null);
         setRoomCode(null);
+        setIsHost(false);
+        setRoomClosed(true);
         setConnectionStatus("disconnected");
         cleanupSubscription();
       }
@@ -149,15 +156,19 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   }, [playerId, subscribeToRoomChanges]);
 
   const leaveGame = useCallback(async (): Promise<void> => {
-    if (roomCode && playerId) {
-      await leaveRoom(roomCode, playerId);
-    }
+    // Unsubscribe first, or a host closing their own room reads as "the host left"
     cleanupSubscription();
+    const code = roomCode;
     setRoomCode(null);
     setRoom(null);
     setIsHost(false);
     setConnectionStatus("disconnected");
+    if (code && playerId) {
+      await leaveRoom(code, playerId);
+    }
   }, [roomCode, playerId, cleanupSubscription]);
+
+  const clearRoomClosed = useCallback(() => setRoomClosed(false), []);
 
   const startMultiplayerGame = useCallback(async (initialState: GameState): Promise<void> => {
     console.log('[MP] startMultiplayerGame called', { roomCode, isHost, statePhase: initialState.phase });
@@ -180,6 +191,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     roomCode,
     playerId,
     isHost,
+    roomClosed,
+    clearRoomClosed,
     room,
     players,
     connectionStatus,

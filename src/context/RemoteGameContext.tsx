@@ -35,7 +35,7 @@ interface RemoteGameContextValue {
 const RemoteGameContext = createContext<RemoteGameContextValue | null>(null);
 
 export function RemoteGameProvider({ children }: { children: React.ReactNode }) {
-  const { isMultiplayer, isHost, roomCode, playerId } = useMultiplayer();
+  const { isMultiplayer, isHost, roomCode, playerId, room } = useMultiplayer();
 
   const [state, setState] = useState<GameState | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -126,6 +126,16 @@ export function RemoteGameProvider({ children }: { children: React.ReactNode }) 
       unsubscribePendingActionRef.current = null;
     };
   }, [isMultiplayer, isHost, roomCode, state]);
+
+  // Host: when someone leaves mid-game, take them out so the table is not stuck on their turn
+  useEffect(() => {
+    if (!isHost || !roomCode || !state || room?.status !== "playing") return;
+    if (state.phase !== "playing" && state.phase !== "pyramid") return;
+    const gone = state.players.find((p) => !room.players?.[p.id]);
+    if (!gone) return;
+    console.log('[RGC] Player left, dropping them', { id: gone.id });
+    updateGameState(roomCode, gameReducer(state, { type: "DROP_PLAYER", id: gone.id }));
+  }, [isHost, roomCode, room, state]);
 
   // Unified dispatch function
   const dispatchRemote = useCallback(async (action: GameAction) => {

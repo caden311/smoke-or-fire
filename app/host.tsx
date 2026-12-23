@@ -1,306 +1,115 @@
-import React, { useEffect } from "react";
-import { View, Text, StyleSheet, FlatList, ActivityIndicator, Share, Platform, Alert } from "react-native";
+import React, { useEffect, useState } from "react";
+import { Platform, ScrollView, Share, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { LinearGradient } from "expo-linear-gradient";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { C } from "../constants/theme";
+import ModePicker from "../src/components/ModePicker";
+import { Body, Button, Display, PaddedScreen, TextButton } from "../src/components/ui";
+import { dealGame } from "../src/context/GameContext";
 import { useMultiplayer } from "../src/context/MultiplayerContext";
 import { useRemoteGame } from "../src/context/RemoteGameContext";
 import { useSettings } from "../src/context/SettingsContext";
-import { useTheme } from "../src/context/ThemeContext";
-import ActionButton from "../src/components/ActionButton";
-import { useResponsive } from "../src/hooks/useResponsive";
-import { createDeck, shuffleDeck } from "../src/utils/deck";
-import { lightHaptic } from "../src/utils/haptics";
+import { useQuit } from "../src/hooks/useQuit";
+import { useScreen } from "../src/hooks/useScreen";
 
-export default function HostLobby() {
-  const { fs, sh, sw } = useResponsive();
-  const { colors } = useTheme();
-  const {
-    roomCode,
-    players,
-    isHost,
-    room,
-    connectionStatus,
-    leaveGame,
-    startMultiplayerGame,
-  } = useMultiplayer();
+/** The lobby, for the host and everyone who joined. */
+export default function Lobby() {
+  const { roomCode, players, isHost, room, startMultiplayerGame } = useMultiplayer();
   const { state: remoteState } = useRemoteGame();
   const { settings } = useSettings();
+  const { s } = useScreen();
+  const leave = useQuit();
+  const [copied, setCopied] = useState(false);
+  const [starting, setStarting] = useState(false);
 
-  // When game state appears in Firebase, navigate to game
   useEffect(() => {
-    console.log('[HOST] Navigation check', {
-      roomStatus: room?.status,
-      hasRemoteState: !!remoteState,
-      remotePhase: remoteState?.phase,
-    });
+    if (remoteState?.phase === "playing") router.replace("/game");
+  }, [remoteState?.phase]);
 
-    // Navigate when we have game state with playing phase
-    if (remoteState?.phase === "playing") {
-      router.replace("/game");
+  // Host closed the room, or the page was reloaded and there is no room any more.
+  useEffect(() => {
+    if (!roomCode) router.replace("/");
+  }, [roomCode]);
+
+  const start = async () => {
+    setStarting(true);
+    try {
+      await startMultiplayerGame(dealGame(players.map(({ id, name }) => ({ id, name })), settings));
+    } catch (error) {
+      console.warn("[HOST] Start failed", error);
+      setStarting(false);
     }
-  }, [room?.status, remoteState?.phase]);
-
-  const handleStartGame = async () => {
-    if (players.length < 2) return;
-
-    // Create initial game state with all players from the room
-    const deck = shuffleDeck(createDeck());
-    const initialState = {
-      players: players.map((p) => ({ id: p.id, name: p.name })),
-      deck,
-      currentPlayerIndex: 0,
-      roundNumber: 1,
-      phase: "playing" as const,
-      turnResults: [],
-      currentCard: null,
-      currentGuess: null,
-      roundType: "smoke_or_fire" as const,
-      playerCards: players.map(() => []),
-      pyramidCards: [],
-      pyramidRevealed: [],
-      pyramidCurrentRow: 0,
-      pyramidResults: [],
-      pendingDrinkAssignments: [],
-      pyramidPendingAssigners: [],
-      settings,
-    };
-
-    console.log('[HOST] Starting game with state:', {
-      players: initialState.players.length,
-      deckSize: initialState.deck.length,
-      phase: initialState.phase,
-      settings: initialState.settings,
-    });
-
-    await startMultiplayerGame(initialState);
-    // Navigation will happen via effect when Firebase updates
   };
 
-  const handleLeave = async () => {
-    await leaveGame();
-    router.replace("/");
-  };
-
-  const handleShare = async () => {
-    if (!roomCode) return;
-
-    lightHaptic();
-
+  const share = async () => {
     const deepLink = `smoke-or-fire://join?room=${roomCode}`;
-    const message = `Join my Smoke or Fire game!\n\nRoom Code: ${roomCode}\n\nOpen this link to join: ${deepLink}`;
-
+    const webLink = `https://smokeorfire.vientapps.com/join?room=${roomCode}`;
+    const message = `Join my Smoke or Fire game!\n\nRoom code: ${roomCode}\n\nIn the app: ${deepLink}\nIn a browser: ${webLink}`;
     try {
       if (Platform.OS === "web") {
         await navigator.clipboard.writeText(message);
-        Alert.alert("Copied!", "Invite link copied to clipboard");
-        return;
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2500);
+      } else {
+        await Share.share({ message, title: "Join Smoke or Fire" });
       }
-
-      await Share.share({
-        message,
-        url: Platform.OS === "ios" ? deepLink : undefined,
-        title: "Join Smoke or Fire",
-      });
     } catch (error) {
       console.log("[HOST] Share error:", error);
     }
   };
 
-  const canStart = isHost && players.length >= 2;
+  if (!roomCode) return <PaddedScreen>{null}</PaddedScreen>;
+  const hostName = players.find((p) => p.id === room?.hostId)?.name ?? "the host";
 
   return (
-    <LinearGradient
-      colors={[colors.background, colors.backgroundGradientEnd]}
-      style={styles.gradient}
-    >
-      <SafeAreaView style={styles.container}>
-        <View style={[styles.content, { paddingHorizontal: sw(24) }]}>
-          {/* Header */}
-          <View style={[styles.header, { marginBottom: sh(32) }]}>
-            <Text style={[styles.title, { fontSize: fs(28), color: colors.textPrimary }]}>
-              {isHost ? "Game Lobby" : "Waiting for Host"}
-            </Text>
-            {connectionStatus === "connecting" && (
-              <View style={styles.connectingRow}>
-                <ActivityIndicator size="small" color={colors.textSecondary} />
-                <Text style={[styles.connectingText, { fontSize: fs(14), color: colors.textSecondary }]}>
-                  Connecting...
-                </Text>
-              </View>
-            )}
+    <PaddedScreen>
+      <TextButton title={isHost ? "Close room" : "Leave"} onPress={leave} />
+      <Body color={C.muted} style={{ marginTop: s(8) }}>
+        Room code
+      </Body>
+      <Display heading size={s(120)} style={{ letterSpacing: 6 }}>
+        {roomCode}
+      </Display>
+      <Button title={copied ? "Invite copied" : "Send an invite"} kind="outline" onPress={share} style={{ marginTop: s(8) }} />
+      <Body color={C.muted} style={{ marginTop: s(20), marginBottom: s(8) }}>
+        {players.length} in the room
+      </Body>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.roster}>
+        {players.map((p) => (
+          <View key={p.id} style={styles.player}>
+            <Body bold size={20}>
+              {p.name}
+            </Body>
+            {p.id === room?.hostId && <Body color={C.muted}>host</Body>}
           </View>
-
-          {/* Room Code Display */}
-          {roomCode && (
-            <View style={[styles.codeSection, { marginBottom: sh(32), backgroundColor: colors.surface }]}>
-              <Text style={[styles.codeLabel, { fontSize: fs(14), color: colors.textSecondary }]}>
-                Room Code
-              </Text>
-              <Text style={[styles.roomCode, { fontSize: fs(48), color: colors.textPrimary }]}>
-                {roomCode}
-              </Text>
-              <Text style={[styles.codeHint, { fontSize: fs(12), color: colors.textMuted }]}>
-                Share this code with friends
-              </Text>
-              <ActionButton
-                title="Share Invite"
-                variant="success"
-                onPress={handleShare}
-                style={{ marginTop: sh(16) }}
-              />
-            </View>
-          )}
-
-          {/* Players List */}
-          <View style={styles.playersSection}>
-            <Text style={[styles.playersLabel, { fontSize: fs(16), marginBottom: sh(16), color: colors.textSecondary }]}>
-              Players ({players.length})
-            </Text>
-            <FlatList
-              data={players}
-              keyExtractor={(item) => item.id}
-              renderItem={({ item }) => (
-                <View style={[styles.playerRow, { paddingVertical: sh(12), backgroundColor: colors.surface }]}>
-                  <View style={styles.playerInfo}>
-                    <Text style={[styles.playerName, { fontSize: fs(18), color: colors.textPrimary }]}>
-                      {item.name}
-                    </Text>
-                    {room?.hostId === item.id && (
-                      <View style={[styles.hostBadge, { backgroundColor: colors.fire }]}>
-                        <Text style={[styles.hostBadgeText, { fontSize: fs(10) }]}>
-                          HOST
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                  <View
-                    style={[
-                      styles.readyIndicator,
-                      { backgroundColor: colors.textMuted },
-                      item.ready && { backgroundColor: colors.success },
-                    ]}
-                  />
-                </View>
-              )}
-              style={styles.playersList}
-              contentContainerStyle={{ paddingBottom: sh(16) }}
+        ))}
+      </ScrollView>
+      <View style={{ gap: s(14), marginTop: s(12) }}>
+        {isHost ? (
+          <>
+            <ModePicker from="host" />
+            <Button
+              title={players.length < 2 ? "Waiting for someone to join" : `Deal ${players.length} in`}
+              disabled={players.length < 2 || starting}
+              onPress={start}
             />
-          </View>
-
-          {/* Footer Buttons */}
-          <View style={[styles.footer, { paddingVertical: sh(20) }]}>
-            {isHost ? (
-              <ActionButton
-                title="Start Game"
-                onPress={handleStartGame}
-                disabled={!canStart}
-              />
-            ) : (
-              <Text style={[styles.waitingText, { fontSize: fs(16), color: colors.textSecondary }]}>
-                Waiting for host to start...
-              </Text>
-            )}
-            <ActionButton
-              title="Leave"
-              variant="ghost"
-              onPress={handleLeave}
-              style={{ marginTop: sh(12) }}
-            />
-          </View>
-        </View>
-      </SafeAreaView>
-    </LinearGradient>
+          </>
+        ) : (
+          <Body size={19}>Waiting for {hostName} to deal.</Body>
+        )}
+      </View>
+    </PaddedScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  gradient: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
-    paddingTop: 20,
-  },
-  header: {
-    alignItems: "center",
-  },
-  title: {
-    fontWeight: "900",
-    letterSpacing: 2,
-  },
-  connectingRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 8,
-    gap: 8,
-  },
-  connectingText: {},
-  codeSection: {
-    alignItems: "center",
-    borderRadius: 16,
-    paddingVertical: 24,
-    paddingHorizontal: 32,
-  },
-  codeLabel: {
-    textTransform: "uppercase",
-    letterSpacing: 2,
-    fontWeight: "600",
-  },
-  roomCode: {
-    fontWeight: "900",
-    letterSpacing: 12,
-    marginVertical: 8,
-  },
-  codeHint: {},
-  playersSection: {
-    flex: 1,
-  },
-  playersLabel: {
-    textTransform: "uppercase",
-    letterSpacing: 2,
-    fontWeight: "700",
-  },
-  playersList: {
-    flex: 1,
-  },
-  playerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    marginBottom: 8,
-  },
-  playerInfo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  playerName: {
-    fontWeight: "600",
-  },
-  hostBadge: {
-    borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  hostBadgeText: {
-    color: "#FFFFFF",
-    fontWeight: "700",
-  },
-  readyIndicator: {
-    width: 12,
-    height: 12,
+  roster: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  player: {
+    height: 52,
+    paddingHorizontal: 18,
     borderRadius: 6,
-  },
-  footer: {
+    backgroundColor: C.smoke,
+    flexDirection: "row",
     alignItems: "center",
-  },
-  waitingText: {
-    fontStyle: "italic",
+    gap: 8,
   },
 });

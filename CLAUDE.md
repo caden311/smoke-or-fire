@@ -18,7 +18,7 @@ No test framework or linter is configured.
 - expo-router v6 (file-based routing in `app/`)
 - react-native-reanimated v4 for card flip animations
 - expo-haptics for tactile feedback (guarded with Platform.OS !== "web")
-- expo-linear-gradient for screen backgrounds
+- react-native-svg for suit icons, expo-font with Big Shoulders Display and Barlow from `assets/fonts` (keep them there: Cloudflare Pages drops assets built under a `node_modules` path)
 - Firebase Realtime Database for multiplayer sync
 - State management: React Context + useReducer (no external state library)
 - Entry point: `"main": "expo-router/entry"` in package.json
@@ -27,44 +27,43 @@ No test framework or linter is configured.
 
 ```
 app/                          # Screens (expo-router file-based routing)
-├── _layout.tsx               # Root layout, wraps providers
-├── index.tsx                 # Home screen (local vs multiplayer choice)
-├── host.tsx                  # Host a multiplayer game
-├── join.tsx                  # Join a multiplayer game
-├── game.tsx                  # Main gameplay (all 4 rounds)
-├── round-complete.tsx        # Results after each round
-├── pyramid.tsx               # Pyramid phase gameplay
-└── pyramid-complete.tsx      # Final results
+├── _layout.tsx               # Fonts, providers, DrinkNotice overlay
+├── index.tsx                 # Home: one phone or own phones
+├── players.tsx               # One-phone setup: names, drinks or dares
+├── join.tsx                  # Own phones: join a room or start one (?room=CODE)
+├── host.tsx                  # Lobby, for the host and guests
+├── settings.tsx              # Amounts per round and pyramid row (?from=players|host)
+├── game.tsx                  # All 4 rounds: call, flip, result
+├── pyramid.tsx               # Pyramid, one row at a time
+└── pyramid-complete.tsx      # Whole-night totals, play again
 
 src/
 ├── context/
-│   ├── GameContext.tsx       # Local game state (useReducer), exports gameReducer
-│   ├── RemoteGameContext.tsx # Firebase game state subscription for multiplayer
-│   └── MultiplayerContext.tsx # Room management (host, join, leave)
-├── services/
-│   ├── firebase.ts           # Firebase init & refs
-│   └── multiplayer.ts        # Room CRUD, state sync, normalization
+│   ├── GameContext.tsx       # gameReducer, dealGame, local state
+│   ├── RemoteGameContext.tsx # Firebase game state; host runs the reducer
+│   ├── MultiplayerContext.tsx # Room management (host, join, leave)
+│   ├── SettingsContext.tsx   # Saved amounts and drinks/dares mode
+│   └── AdContext.*.tsx       # Interstitial ads
+├── services/                 # firebase.ts, multiplayer.ts (rooms, sync, normalization)
 ├── hooks/
-│   ├── useGameState.ts       # Unified hook for local/multiplayer state
-│   ├── useGameActions.ts     # Unified hook for dispatching actions
-│   ├── useCardAnimation.ts   # Reanimated flip animation
-│   └── useResponsive.ts      # Responsive sizing helpers
+│   ├── useGameState.ts       # Unified local/multiplayer state
+│   ├── useGameActions.ts     # Unified dispatch
+│   ├── usePhaseRoute.ts      # Sends each screen where the game phase says
+│   ├── useQuit.ts            # Leave a local or online game
+│   ├── useScreen.ts          # Sizing, safe areas, fitDisplay
+│   └── useCardAnimation.ts   # Flip animation, FLIP_MS
 ├── components/
-│   ├── FlippableCard.tsx     # 3D flip animation wrapper
-│   ├── CardFace.tsx          # Card front display
-│   ├── CardBack.tsx          # Card back display
-│   ├── ActionButton.tsx      # Styled button with variants
-│   ├── ResultBanner.tsx      # Correct/incorrect feedback
-│   ├── DrawnCardsModal.tsx   # View all players' cards
-│   ├── PyramidCard.tsx       # Pyramid grid card
-│   └── PyramidResultModal.tsx # Pyramid match results
-├── utils/
-│   ├── deck.ts               # Deck creation, shuffle, draw
-│   └── haptics.ts            # Platform-guarded haptic feedback
-└── types/index.ts            # All TypeScript interfaces
+│   ├── ui.tsx                # Screen, Display, Body, Button, Field, Toggle, Stepper
+│   ├── FlippableCard.tsx, CardFace.tsx, CardBack.tsx, SuitIcon.tsx
+│   ├── GameHeader.tsx        # Round label, Cards and Quit sheets
+│   ├── GiveSheet.tsx         # Online: hand out pyramid drinks
+│   ├── DrinkNotice.tsx       # Online: someone handed you a drink
+│   ├── ModePicker.tsx, Sheet.tsx
+├── utils/                    # deck.ts, haptics.ts, tally.ts (whole-night totals)
+└── types/index.ts
 
 constants/
-├── Colors.ts                 # Dark theme color palette
+├── theme.ts                  # C (colors) and F (fonts)
 └── Cards.ts                  # Suit symbols, value display names
 ```
 
@@ -72,7 +71,7 @@ constants/
 
 This is a "Smoke or Fire" drinking card game with two phases:
 
-**Phase 1 — Four Rounds** (`game.tsx` → `round-complete.tsx`, looping):
+**Phase 1 — Four Rounds** (`game.tsx`, one round rolls into the next with no recap screen):
 1. Smoke or Fire (red/black guess)
 2. Higher or Lower (vs. player's last card)
 3. Inside or Outside (between player's first two cards)
@@ -95,11 +94,12 @@ interface GameState {
   deck: Card[];                   // Remaining cards
   currentPlayerIndex: number;     // Whose turn
   roundNumber: number;            // 1-4
-  phase: GamePhase;               // "registration" | "playing" | "round-complete" | "pyramid"
+  phase: GamePhase;               // "round-complete" is only sent by hosts on older app versions
   roundType: RoundType;           // "smoke_or_fire" | "higher_or_lower" | "inside_or_outside" | "guess_the_suit"
   currentCard: Card | null;       // Just drawn card (null = waiting for guess)
   currentGuess: Guess | null;     // Player's guess
   turnResults: TurnResult[];      // Results for current round
+  allResults: TurnResult[];       // Every turn of the night, for the final totals
   playerCards: Card[][];          // playerCards[playerIndex][cardIndex] - accumulated across rounds
   pyramidCards: Card[];           // 9 pyramid cards
   pyramidRevealed: boolean[];     // Which pyramid cards are face-up
@@ -108,7 +108,7 @@ interface GameState {
 }
 ```
 
-**Actions:** `ADD_PLAYER`, `REMOVE_PLAYER`, `START_GAME`, `MAKE_GUESS`, `NEXT_TURN`, `NEXT_ROUND`, `START_PYRAMID`, `REVEAL_PYRAMID_ROW`, `RESET`, `SYNC_STATE`
+**Actions:** `ADD_PLAYER`, `REMOVE_PLAYER`, `START_GAME`, `MAKE_GUESS`, `NEXT_TURN`, `ASSIGN_DRINKS`, `DROP_PLAYER`, `BACK_TO_SETUP`, `REVEAL_PYRAMID_ROW`, `RESET`, `SYNC_STATE`
 
 ### RemoteGameContext (Firebase State)
 
@@ -198,7 +198,6 @@ Always use `router.replace()` (not `push`) to keep back stack flat.
 
 ```
 [GC] MAKE_GUESS guard check — Shows state before guess processing
-[GC] NEXT_ROUND before/after — Shows playerCards preservation
 [RGC] Game state received — Shows what RemoteGameContext receives
 [FB] updateGameState — Shows what's being sent to Firebase
 [FB] normalizeGameState — Shows array normalization
@@ -206,8 +205,9 @@ Always use `router.replace()` (not `push`) to keep back stack flat.
 
 ## Styling Conventions
 
-- Dark theme in `constants/Colors.ts`
-- All screens use `LinearGradient` background
-- Inline `StyleSheet.create()` per component
-- `ActionButton` variant prop maps to colors
-- `useResponsive()` hook for cross-platform sizing
+- One dark look, no themes. Colors live in `constants/theme.ts` and each has one job: smoke and fire are the two calls, yellow is give, blue is take, bone is the main button
+- Big type goes through `Display`, everything else through `Body`; size names with `fitDisplay`
+- Sizes come from `useScreen()`
+- The result color, text and card list must wait for the flip to finish, and the card must sit in the same place for right and wrong, so nothing gives the answer away early
+- In a game, read the mode and amounts from `state.settings`, not from `useSettings()`
+- Online clients can be on older app versions. Guests must not send new action types: `DROP_PLAYER` and `BACK_TO_SETUP` are only run by the host or locally
