@@ -10,7 +10,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `npx expo run:ios` — Build and run native iOS build
 - `npx expo run:android` — Build and run native Android build
 
-No test framework or linter is configured.
+- `npm run typecheck`: TypeScript, must be clean
+- `npm test`: rules tests in `tests/`, on the real `gameReducer` with seeded shuffles, about a second
+- `npm run build:web`: production web build into `dist/`
+
+No linter is configured. Run all three before opening a PR.
 
 ## Tech Stack
 
