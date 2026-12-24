@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://smokeorfire.vientapps.com/sitemap.xml
+Sitemap: https://smokeorfire.vient.org/sitemap.xml
