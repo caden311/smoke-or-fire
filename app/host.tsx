@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { C } from "../constants/theme";
 import ModePicker from "../src/components/ModePicker";
 import { Body, Button, Display, PaddedScreen, TextButton } from "../src/components/ui";
-import { dealGame } from "../src/context/GameContext";
+import { dealGame, overLimitMessage } from "../src/context/GameContext";
 import { useMultiplayer } from "../src/context/MultiplayerContext";
 import { useRemoteGame } from "../src/context/RemoteGameContext";
 import { useSettings } from "../src/context/SettingsContext";
@@ -53,6 +53,7 @@ export default function Lobby() {
 
   if (!roomCode) return <PaddedScreen>{null}</PaddedScreen>;
   const hostName = players.find((p) => p.id === room?.hostId)?.name ?? "the host";
+  const overLimit = overLimitMessage(players.length);
 
   return (
     <PaddedScreen>
@@ -78,12 +79,13 @@ export default function Lobby() {
         ))}
       </ScrollView>
       <View style={{ gap: s(14), marginTop: s(12) }}>
+        {overLimit && <Body color={C.give}>{overLimit}</Body>}
         {isHost ? (
           <>
             <ModePicker from="host" />
             <Button
               title={players.length < 2 ? "Waiting for someone to join" : `Deal ${players.length} in`}
-              disabled={players.length < 2 || starting}
+              disabled={players.length < 2 || !!overLimit || starting}
               onPress={start}
             />
           </>

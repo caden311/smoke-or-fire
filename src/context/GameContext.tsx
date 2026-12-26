@@ -42,6 +42,13 @@ export function dealGame(players: Player[], settings: GameSettings): GameState {
   };
 }
 
+/** What a room over the limit is told, or null when one deck can deal it. */
+export function overLimitMessage(playerCount: number): string | null {
+  const extra = playerCount - MAX_PLAYERS;
+  if (extra <= 0) return null;
+  return `${MAX_PLAYERS} is the most one deck can deal. ${extra} ${extra === 1 ? "has" : "have"} to leave.`;
+}
+
 const ROUND_TYPES: GameState["roundType"][] = [
   "smoke_or_fire",
   "higher_or_lower",

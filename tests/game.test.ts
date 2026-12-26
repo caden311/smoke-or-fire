@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import { dealGame, gameReducer, initialState } from "../src/context/GameContext";
+import { dealGame, gameReducer, initialState, overLimitMessage } from "../src/context/GameContext";
 import { Card, GameSettings, GameState, Guess, MAX_PLAYERS, Suit, Value } from "../src/types";
 import { rowCallouts, tallyNight } from "../src/utils/tally";
 
@@ -204,4 +204,11 @@ test("a full table of the limit gets a whole pyramid and finishes", () => {
     assert.ok(state.pyramidCards.every(Boolean), `seed ${game}`);
     assert.equal(playPyramid(state).phase, "pyramid-complete", `seed ${game}`);
   }
+});
+
+test("a room over the limit is told how many have to leave", () => {
+  assert.equal(overLimitMessage(MAX_PLAYERS), null);
+  assert.equal(overLimitMessage(2), null);
+  assert.equal(overLimitMessage(MAX_PLAYERS + 1), `${MAX_PLAYERS} is the most one deck can deal. 1 has to leave.`);
+  assert.equal(overLimitMessage(MAX_PLAYERS + 3), `${MAX_PLAYERS} is the most one deck can deal. 3 have to leave.`);
 });

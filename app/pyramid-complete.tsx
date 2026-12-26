@@ -5,7 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { C } from "../constants/theme";
 import { Body, Button, Display, PaddedScreen, Screen, TextButton } from "../src/components/ui";
 import { useAds } from "../src/context/AdContext";
-import { dealGame } from "../src/context/GameContext";
+import { dealGame, overLimitMessage } from "../src/context/GameContext";
 import { useMultiplayer } from "../src/context/MultiplayerContext";
 import { useSettings } from "../src/context/SettingsContext";
 import { useGameActions } from "../src/hooks/useGameActions";
@@ -83,7 +83,8 @@ export default function FinalScreen() {
     setTimeout(() => setCopied(false), 2500);
   };
 
-  const canDeal = !isMultiplayer || (isHost && roomPlayers.length >= 2);
+  const overLimit = isMultiplayer ? overLimitMessage(roomPlayers.length) : null;
+  const canDeal = !isMultiplayer || (isHost && roomPlayers.length >= 2 && !overLimit);
 
   return (
     <PaddedScreen>
@@ -127,8 +128,8 @@ export default function FinalScreen() {
         {canDeal ? (
           <Button title="Same crew, new deck" onPress={again} disabled={busy} />
         ) : (
-          <Body style={{ marginBottom: s(8) }}>
-            {isHost ? "Everyone else has left." : "Stay here to play again. The host deals."}
+          <Body color={overLimit ? C.give : undefined} style={{ marginBottom: s(8) }}>
+            {overLimit ?? (isHost ? "Everyone else has left." : "Stay here to play again. The host deals.")}
           </Body>
         )}
         <Button title={copied ? "Copied" : "Share the damage"} kind="outline" onPress={shareDamage} style={{ marginTop: 6 }} />
