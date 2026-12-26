@@ -29,7 +29,7 @@
     <main>
       <div class="hero"><div class="wrap"><div class="plate">
         <h1>Privacy</h1>
-        <p>The short version: no accounts, no analytics and no cookies set by us. Online games send the names you type to a shared room. Last updated December 23, 2026.</p>
+        <p>The short version: no accounts, no analytics and no cookies set by us. Online games send the names you type to a shared room. Last updated December 26, 2026.</p>
       </div></div></div>
       <div class="wrap">
         <p>This page covers the web version at smokeorfire.vient.org.</p>
@@ -42,10 +42,12 @@
         <ul>
           <li>the name you type, which can be any nickname;</li>
           <li>a random player id made up by your browser, also kept in its local storage. It is not tied to your identity or device;</li>
-          <li>the room code, when the room was made, the cards, calls and drinks in the game.</li>
+          <li>the room code, when the room was made, the cards, calls and drinks in the game;</li>
+          <li>whether your phone is connected to the room right now, so a player who drops out can be taken out of the game. It is removed when you disconnect.</li>
         </ul>
+        <p>Your browser's local storage also keeps the code of the room you are in and when it last checked in, so a reload within a few minutes puts you back in your seat. It is cleared when you leave or the room closes, or the next time you open the site after that.</p>
         <p>Everyone in the room can see the names and the game. Treat the room code like an open door: anyone who has it can use it to reach the room.</p>
-        <p>The room is deleted when the host leaves or closes it from inside the game. If the host only closes the tab, the room can stay in the database until we clear it out. We do not use it for anything else and do not sell it. Google processes the connection, including your IP address, under the <a href="https://firebase.google.com/support/privacy">Firebase privacy terms</a>.</p>
+        <p>The room is deleted when the host leaves or closes it from inside the game. If the host closes the tab or loses connection for more than 30 seconds, a guest's phone deletes the room. A player who is gone that long is removed from it. If every phone in the room goes away at once, the room can stay in the database until we clear it out. We do not use it for anything else and do not sell it. Google processes the connection, including your IP address, under the <a href="https://firebase.google.com/support/privacy">Firebase privacy terms</a>.</p>
 
         <h2>Ads</h2>
         <p>The web version does not show ads right now, and loads no ad scripts. It has support for Google AdSense built in. We will update this page before turning that on.</p>

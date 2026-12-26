@@ -9,6 +9,7 @@ import {
   update,
   push,
   off,
+  onDisconnect,
   Database,
   DatabaseReference,
 } from "firebase/database";
@@ -111,4 +112,4 @@ export async function fetchRemoteConfig(): Promise<RemoteConfig> {
   }
 }
 
-export { ref, set, get, onValue, remove, update, push, off };
+export { ref, set, get, onValue, remove, update, push, off, onDisconnect };

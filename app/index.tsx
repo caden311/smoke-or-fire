@@ -4,12 +4,17 @@ import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { C } from "../constants/theme";
 import { Body, Button, Display, Screen, WebLink } from "../src/components/ui";
-import { useMultiplayer } from "../src/context/MultiplayerContext";
+import { ClosedReason, useMultiplayer } from "../src/context/MultiplayerContext";
 import { useScreen } from "../src/hooks/useScreen";
 import { SITE } from "../src/utils/share";
 
+const CLOSED_TEXT: Record<ClosedReason, string> = {
+  "host-left": "The host left, so that game ended.",
+  dropped: "You were gone too long and got dropped from that game.",
+};
+
 export default function Home() {
-  const { isFirebaseReady, roomClosed, clearRoomClosed } = useMultiplayer();
+  const { isFirebaseReady, closedReason, clearClosedReason, restoring, roomCode } = useMultiplayer();
   const { s, top, bottom, pad } = useScreen();
 
   // The rest of the page's head is in public/index.html.
@@ -17,8 +22,13 @@ export default function Home() {
     if (Platform.OS === "web") document.title = "Smoke or Fire: Free Online Card Drinking Game";
   }, []);
 
+  // A reload mid-game lands here first. Once the saved room is back, the lobby sends us on to the game.
+  useEffect(() => {
+    if (roomCode) router.replace("/host");
+  }, [roomCode]);
+
   const open = (route: "/players" | "/join") => {
-    clearRoomClosed();
+    clearClosedReason();
     router.replace(route);
   };
 
@@ -48,11 +58,15 @@ export default function Home() {
         </View>
       </View>
       <View style={{ flex: 1, justifyContent: "flex-end", gap: s(12), paddingHorizontal: pad, paddingBottom: s(4) }}>
-        <Body color={roomClosed ? C.give : C.muted}>
-          {roomClosed ? "The host ended that game." : "Call the card. Get it right and someone else drinks."}
+        <Body color={closedReason ? C.give : C.muted}>
+          {closedReason ? CLOSED_TEXT[closedReason] : "Call the card. Get it right and someone else drinks."}
         </Body>
-        <Button title="Pass one phone around" onPress={() => open("/players")} />
-        {isFirebaseReady && <Button title="Everyone on their own phone" kind="outline" onPress={() => open("/join")} />}
+        {!restoring && !roomCode && (
+          <>
+            <Button title="Pass one phone around" onPress={() => open("/players")} />
+            {isFirebaseReady && <Button title="Everyone on their own phone" kind="outline" onPress={() => open("/join")} />}
+          </>
+        )}
       </View>
       <View
         style={{

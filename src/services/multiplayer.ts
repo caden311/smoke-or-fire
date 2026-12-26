@@ -9,10 +9,13 @@ import {
   remove,
   update,
   off,
+  push,
+  onDisconnect,
   isFirebaseConfigured,
   getDb,
   ref,
 } from "./firebase";
+import { canRejoin } from "../utils/presence";
 import { GameState, GameAction, Player, Card, DEFAULT_GAME_SETTINGS, GameSettings, MAX_PLAYERS } from "../types";
 
 // Firebase doesn't store empty arrays - they come back as undefined
@@ -82,6 +85,10 @@ export interface RoomPlayer {
   id: string;
   name: string;
   ready: boolean;
+  /** Set by clients that report presence, so an empty `connections` means gone, not an older app. */
+  presence?: boolean;
+  /** One key per open connection, removed by Firebase when that connection drops. */
+  connections?: Record<string, true>;
 }
 
 export interface Room {
@@ -137,6 +144,7 @@ export async function createRoom(hostId: string, hostName: string): Promise<stri
         id: hostId,
         name: hostName,
         ready: true,
+        presence: true,
       },
     },
     createdAt: Date.now(),
@@ -162,6 +170,12 @@ export async function joinRoom(
   }
 
   const room = snapshot.val() as Room;
+  // Your own seat is still yours after a reload, whatever the room is doing.
+  if (canRejoin(room, playerId)) {
+    console.log('[FB] joinRoom rejoining own seat', { roomCode, playerId });
+    return room;
+  }
+
   if (room.status !== "waiting") {
     throw new Error("Game already in progress");
   }
@@ -183,9 +197,61 @@ export async function joinRoom(
     id: playerId,
     name: playerName,
     ready: true,
+    presence: true,
   });
 
   return room;
+}
+
+/**
+ * Reports this phone as connected to its seat while the returned cleanup is not called, using
+ * Firebase's presence pattern: one key per connection, removed by the server when it drops.
+ * Writes nothing once the seat is gone, so a dropped phone never recreates half a player.
+ */
+export function watchPresence(roomCode: string, playerId: string): () => void {
+  if (!isFirebaseConfigured()) return () => {};
+
+  const db = getDb();
+  const connectedRef = ref(db, ".info/connected");
+  const seatPath = `rooms/${roomCode}/players/${playerId}`;
+  let stopped = false;
+  let current: ReturnType<typeof push> | null = null;
+
+  const announce = async () => {
+    try {
+      const name = await get(ref(db, `${seatPath}/name`));
+      if (stopped || !name.exists()) {
+        console.log('[FB] watchPresence: no seat, not reporting', { roomCode, playerId });
+        return;
+      }
+      const key = push(ref(db, `${seatPath}/connections`));
+      await onDisconnect(key).remove();
+      if (stopped) {
+        await onDisconnect(key).cancel();
+        return;
+      }
+      current = key;
+      await set(key, true);
+      console.log('[FB] watchPresence: connected', { roomCode, playerId, key: key.key });
+    } catch (error) {
+      console.warn('[FB] watchPresence failed', error);
+    }
+  };
+
+  const unsubscribe = onValue(connectedRef, (snapshot) => {
+    if (snapshot.val() === true) announce();
+  });
+
+  return () => {
+    stopped = true;
+    unsubscribe();
+    const key = current;
+    current = null;
+    if (key) {
+      onDisconnect(key).cancel().catch(() => {});
+      remove(key).catch(() => {});
+    }
+  };
 }
 
 // Leave a room
