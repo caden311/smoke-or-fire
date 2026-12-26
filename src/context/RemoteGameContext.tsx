@@ -17,6 +17,8 @@ import {
   clearPendingAction,
   PendingAction,
 } from "../services/multiplayer";
+import { remove, ref, getDb } from "../services/firebase";
+import { goneTooLong, isSeated, markAway } from "../utils/presence";
 
 interface RemoteGameContextValue {
   // State from Firebase subscription
@@ -131,11 +133,36 @@ export function RemoteGameProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     if (!isHost || !roomCode || !state || room?.status !== "playing") return;
     if (state.phase !== "playing" && state.phase !== "pyramid") return;
-    const gone = state.players.find((p) => !room.players?.[p.id]);
+    const gone = state.players.find((p) => !isSeated(room.players?.[p.id]));
     if (!gone) return;
     console.log('[RGC] Player left, dropping them', { id: gone.id });
     updateGameState(roomCode, gameReducer(state, { type: "DROP_PLAYER", id: gone.id }));
   }, [isHost, roomCode, room, state]);
+
+  // Host: take a seat away from anyone gone past the grace period, in the lobby or mid-game.
+  // The effect above then drops them from the game just as if they had tapped Quit.
+  const roomLatest = useRef(room);
+  roomLatest.current = room;
+  useEffect(() => {
+    if (!isHost || !roomCode) return;
+    let awaySince: Record<string, number> = {};
+    const removing = new Set<string>();
+    const timer = setInterval(() => {
+      const players = roomLatest.current?.players;
+      const ids = Object.keys(players ?? {}).filter((id) => id !== playerId);
+      const now = Date.now();
+      awaySince = markAway(awaySince, players, ids, now);
+      for (const id of goneTooLong(ids, awaySince, now)) {
+        if (removing.has(id)) continue;
+        removing.add(id);
+        console.log('[RGC] Player gone too long, removing their seat', { id });
+        remove(ref(getDb(), `rooms/${roomCode}/players/${id}`))
+          .catch((error) => console.warn('[RGC] Could not remove a gone player', error))
+          .finally(() => removing.delete(id));
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isHost, roomCode, playerId]);
 
   // Unified dispatch function
   const dispatchRemote = useCallback(async (action: GameAction) => {
