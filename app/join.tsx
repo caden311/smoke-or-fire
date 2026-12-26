@@ -10,13 +10,17 @@ const cleanCode = (text: string) => text.toUpperCase().replace(/[^A-Z]/g, "").sl
 
 /** Join a room or start one. Invite links land here with ?room=CODE. */
 export default function OwnPhones() {
-  const { joinGame, hostGame, isFirebaseReady } = useMultiplayer();
+  const { joinGame, hostGame, multiplayerStatus, checkMultiplayer } = useMultiplayer();
   const { s } = useScreen();
   const { room } = useLocalSearchParams<{ room?: string }>();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"join" | "host" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    checkMultiplayer();
+  }, [checkMultiplayer]);
 
   useEffect(() => {
     if (typeof room === "string") setCode(cleanCode(room));
@@ -45,7 +49,7 @@ export default function OwnPhones() {
         <Display heading size={s(60)}>
           Own phones
         </Display>
-        {!isFirebaseReady ? (
+        {multiplayerStatus === "unknown" || multiplayerStatus === "checking" ? null : multiplayerStatus === "off" ? (
           <Body color={C.muted}>Online rooms aren't available right now. You can still pass one phone around.</Body>
         ) : (
           <>
