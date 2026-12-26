@@ -30,6 +30,8 @@ let nextPlayerId = 0;
 
 /** A freshly dealt game. Used for the first game and for "same crew, new deck". */
 export function dealGame(players: Player[], settings: GameSettings): GameState {
+  // 4 cards each plus 9 for the pyramid: 52 cards cover 10 players (issue #7).
+  if (players.length > MAX_PLAYERS) throw new Error(`${MAX_PLAYERS} is the most one deck can deal, got ${players.length}`);
   return {
     ...initialState,
     players,
@@ -95,7 +97,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       };
 
     case "START_GAME":
-      if (state.players.length < 2) return state;
+      if (state.players.length < 2 || state.players.length > MAX_PLAYERS) return state;
       return dealGame(state.players, action.settings ?? state.settings);
 
     case "MAKE_GUESS": {
