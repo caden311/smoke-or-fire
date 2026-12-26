@@ -12,6 +12,7 @@ import {
   Database,
   DatabaseReference,
 } from "firebase/database";
+import { createConfigLoader, parseRemoteConfig, RemoteConfig } from "./remoteConfig";
 
 // Firebase web config — these values are public identifiers, not secrets.
 // Firebase security comes from Security Rules, not from hiding this config.
@@ -81,34 +82,30 @@ export function configRef(): DatabaseReference {
   return ref(getDb(), "config");
 }
 
-export interface RemoteConfig {
-  multiplayerEnabled: boolean;
-  adsEnabled: boolean;
-  defaultChallengeMode: boolean;
-}
+export type { RemoteConfig };
 
+/** One uncached read of the config. Opens the Firebase connection. */
 export async function fetchRemoteConfig(): Promise<RemoteConfig> {
   try {
     console.log("[FB] Fetching remote config...");
     const snapshot = await get(configRef());
     const val = snapshot.val();
     console.log("[FB] Remote config raw value:", val);
-    if (!val) {
-      return { multiplayerEnabled: true, adsEnabled: false, defaultChallengeMode: false };
-    }
-    // Handle string "false"/"true" from Firebase console
-    const multiplayerEnabled = val.multiplayerEnabled;
-    const adsEnabled = val.adsEnabled;
-    const defaultChallengeMode = val.defaultChallengeMode;
-    return {
-      multiplayerEnabled: multiplayerEnabled === true || multiplayerEnabled === "true",
-      adsEnabled: adsEnabled === true || adsEnabled === "true",
-      defaultChallengeMode: defaultChallengeMode === true || defaultChallengeMode === "true",
-    };
+    return parseRemoteConfig(val);
   } catch (error) {
     console.error("[FB] Failed to fetch remote config:", error);
     throw error; // Re-throw so caller's .catch() still works
   }
+}
+
+const configLoader = createConfigLoader(fetchRemoteConfig, { timeoutMs: 8000 });
+
+/**
+ * The config, fetched once per session on first call and shared by every caller.
+ * Call it only from online play, so one-phone web visits never reach Firebase (issue #5).
+ */
+export function loadRemoteConfig(): Promise<RemoteConfig> {
+  return configLoader.load();
 }
 
 export { ref, set, get, onValue, remove, update, push, off };

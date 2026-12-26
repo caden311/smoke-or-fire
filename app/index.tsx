@@ -5,11 +5,12 @@ import { StatusBar } from "expo-status-bar";
 import { C } from "../constants/theme";
 import { Body, Button, Display, Screen, WebLink } from "../src/components/ui";
 import { useMultiplayer } from "../src/context/MultiplayerContext";
+import { isFirebaseConfigured } from "../src/services/firebase";
 import { useScreen } from "../src/hooks/useScreen";
 import { SITE } from "../src/utils/share";
 
 export default function Home() {
-  const { isFirebaseReady, roomClosed, clearRoomClosed } = useMultiplayer();
+  const { roomClosed, clearRoomClosed } = useMultiplayer();
   const { s, top, bottom, pad } = useScreen();
 
   // The rest of the page's head is in public/index.html.
@@ -52,7 +53,7 @@ export default function Home() {
           {roomClosed ? "The host ended that game." : "Call the card. Get it right and someone else drinks."}
         </Body>
         <Button title="Pass one phone around" onPress={() => open("/players")} />
-        {isFirebaseReady && <Button title="Everyone on their own phone" kind="outline" onPress={() => open("/join")} />}
+        {isFirebaseConfigured() && <Button title="Everyone on their own phone" kind="outline" onPress={() => open("/join")} />}
       </View>
       <View
         style={{

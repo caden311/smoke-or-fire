@@ -7,7 +7,8 @@ import React, {
   useRef,
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { isFirebaseConfigured, fetchRemoteConfig } from "../services/firebase";
+import { isFirebaseConfigured, loadRemoteConfig } from "../services/firebase";
+import { ConfigTimeoutError } from "../services/remoteConfig";
 import {
   Room,
   RoomPlayer,
@@ -25,10 +26,29 @@ function generatePlayerId(): string {
   return "player_" + Math.random().toString(36).substring(2, 15);
 }
 
+/** Made only when someone starts or joins a room, then kept by this device. */
+async function getOrCreatePlayerId(): Promise<string> {
+  try {
+    let id = await AsyncStorage.getItem(PLAYER_ID_KEY);
+    if (!id) {
+      id = generatePlayerId();
+      await AsyncStorage.setItem(PLAYER_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return generatePlayerId();
+  }
+}
+
+/** Whether online rooms are switched on. "unknown" until checkMultiplayer() runs. */
+export type MultiplayerStatus = "unknown" | "checking" | "on" | "off";
+
 interface MultiplayerContextValue {
   // Connection state
   isMultiplayer: boolean;
-  isFirebaseReady: boolean;
+  multiplayerStatus: MultiplayerStatus;
+  /** Reads the remote switch. Only online play calls it, so one-phone visits never reach Firebase. */
+  checkMultiplayer: () => void;
   roomCode: string | null;
   playerId: string;
   isHost: boolean;
@@ -61,45 +81,41 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [isHost, setIsHost] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<"disconnected" | "connecting" | "connected">("disconnected");
   const [roomClosed, setRoomClosed] = useState(false);
-  const [multiplayerEnabled, setMultiplayerEnabled] = useState(false);
+  const [multiplayerStatus, setMultiplayerStatus] = useState<MultiplayerStatus>(
+    isFirebaseConfigured() ? "unknown" : "off"
+  );
 
   const unsubscribeRoomRef = useRef<(() => void) | null>(null);
 
-  const isFirebaseReady = isFirebaseConfigured() && multiplayerEnabled;
   const isMultiplayer = roomCode !== null;
 
-  // Initialize player ID
+  // Reuse an id from an earlier online game, but never make one here (issue #5)
   useEffect(() => {
-    async function loadOrCreatePlayerId() {
-      try {
-        let id = await AsyncStorage.getItem(PLAYER_ID_KEY);
-        if (!id) {
-          id = generatePlayerId();
-          await AsyncStorage.setItem(PLAYER_ID_KEY, id);
-        }
-        setPlayerId(id);
-      } catch {
-        // Fallback if AsyncStorage fails
-        setPlayerId(generatePlayerId());
-      }
-    }
-    loadOrCreatePlayerId();
+    AsyncStorage.getItem(PLAYER_ID_KEY)
+      .then((id) => {
+        if (id) setPlayerId((current) => current || id);
+      })
+      .catch(() => {});
   }, []);
 
-  // Fetch remote config for feature flags
-  useEffect(() => {
-    console.log("[MP] Checking remote config, isFirebaseConfigured:", isFirebaseConfigured());
-    if (isFirebaseConfigured()) {
-      fetchRemoteConfig()
-        .then((config) => {
-          console.log("[MP] Remote config fetched", config);
-          setMultiplayerEnabled(config.multiplayerEnabled);
-        })
-        .catch((error) => {
-          console.warn("[MP] Failed to fetch remote config, defaulting to enabled", error);
-          setMultiplayerEnabled(true);
-        });
-    }
+  const checkMultiplayer = useCallback(() => {
+    if (!isFirebaseConfigured()) return;
+    setMultiplayerStatus((status) => (status === "unknown" ? "checking" : status));
+    loadRemoteConfig()
+      .then((config) => {
+        console.log("[MP] Remote config fetched", config);
+        setMultiplayerStatus(config.multiplayerEnabled ? "on" : "off");
+      })
+      .catch((error) => {
+        // No answer means Firebase is out of reach, so rooms would not work either
+        if (error instanceof ConfigTimeoutError) {
+          console.warn("[MP] Remote config timed out, rooms unavailable", error);
+          setMultiplayerStatus("off");
+          return;
+        }
+        console.warn("[MP] Failed to fetch remote config, defaulting to enabled", error);
+        setMultiplayerStatus("on");
+      });
   }, []);
 
   // Cleanup subscription when leaving room
@@ -109,7 +125,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   }, []);
 
   // Subscribe to room changes
-  const subscribeToRoomChanges = useCallback((code: string) => {
+  const subscribeToRoomChanges = useCallback((code: string, myId: string) => {
     cleanupSubscription();
 
     setConnectionStatus("connecting");
@@ -119,7 +135,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
       if (roomData) {
         setRoom(roomData);
         setConnectionStatus("connected");
-        setIsHost(roomData.hostId === playerId);
+        setIsHost(roomData.hostId === myId);
       } else {
         // Room was deleted
         setRoom(null);
@@ -130,30 +146,32 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         cleanupSubscription();
       }
     });
-  }, [playerId, cleanupSubscription]);
+  }, [cleanupSubscription]);
 
   const hostGame = useCallback(async (playerName: string): Promise<string> => {
-    if (!playerId) throw new Error("Player ID not initialized");
+    const id = await getOrCreatePlayerId();
+    setPlayerId(id);
 
-    const code = await createRoom(playerId, playerName);
+    const code = await createRoom(id, playerName);
     setRoomCode(code);
     setIsHost(true);
-    subscribeToRoomChanges(code);
+    subscribeToRoomChanges(code, id);
     return code;
-  }, [playerId, subscribeToRoomChanges]);
+  }, [subscribeToRoomChanges]);
 
   const joinGame = useCallback(async (code: string, playerName: string): Promise<void> => {
-    if (!playerId) throw new Error("Player ID not initialized");
+    const id = await getOrCreatePlayerId();
+    setPlayerId(id);
 
-    const roomData = await joinRoom(code.toUpperCase(), playerId, playerName);
+    const roomData = await joinRoom(code.toUpperCase(), id, playerName);
     if (!roomData) {
       throw new Error("Room not found");
     }
 
     setRoomCode(code.toUpperCase());
     setIsHost(false);
-    subscribeToRoomChanges(code.toUpperCase());
-  }, [playerId, subscribeToRoomChanges]);
+    subscribeToRoomChanges(code.toUpperCase(), id);
+  }, [subscribeToRoomChanges]);
 
   const leaveGame = useCallback(async (): Promise<void> => {
     // Unsubscribe first, or a host closing their own room reads as "the host left"
@@ -187,7 +205,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
 
   const value: MultiplayerContextValue = {
     isMultiplayer,
-    isFirebaseReady,
+    multiplayerStatus,
+    checkMultiplayer,
     roomCode,
     playerId,
     isHost,
