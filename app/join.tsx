@@ -49,7 +49,9 @@ export default function OwnPhones() {
         <Display heading size={s(60)}>
           Own phones
         </Display>
-        {multiplayerStatus === "unknown" || multiplayerStatus === "checking" ? null : multiplayerStatus === "off" ? (
+        {multiplayerStatus === "unknown" || multiplayerStatus === "checking" ? (
+          <Body color={C.muted}>Checking for online rooms</Body>
+        ) : multiplayerStatus === "off" ? (
           <Body color={C.muted}>Online rooms aren't available right now. You can still pass one phone around.</Body>
         ) : (
           <>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createConfigLoader, parseRemoteConfig, RemoteConfig } from "../src/services/remoteConfig";
+import { ConfigTimeoutError, createConfigLoader, parseRemoteConfig, RemoteConfig } from "../src/services/remoteConfig";
 
 const ON: RemoteConfig = { multiplayerEnabled: true, adsEnabled: false, defaultChallengeMode: false };
 
@@ -55,4 +55,18 @@ test("flags count as on only when true or the string \"true\"", () => {
     adsEnabled: false,
     defaultChallengeMode: false,
   });
+});
+
+test("a fetch that never settles times out, and the next load retries", async () => {
+  let calls = 0;
+  const loader = createConfigLoader(
+    () => {
+      calls++;
+      return calls === 1 ? new Promise<RemoteConfig>(() => {}) : Promise.resolve(ON);
+    },
+    { timeoutMs: 20 }
+  );
+  await assert.rejects(loader.load(), (error: unknown) => error instanceof ConfigTimeoutError);
+  assert.deepEqual(await loader.load(), ON);
+  assert.equal(calls, 2);
 });

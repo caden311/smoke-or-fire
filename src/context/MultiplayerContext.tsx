@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isFirebaseConfigured, loadRemoteConfig } from "../services/firebase";
+import { ConfigTimeoutError } from "../services/remoteConfig";
 import {
   Room,
   RoomPlayer,
@@ -106,6 +107,12 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
         setMultiplayerStatus(config.multiplayerEnabled ? "on" : "off");
       })
       .catch((error) => {
+        // No answer means Firebase is out of reach, so rooms would not work either
+        if (error instanceof ConfigTimeoutError) {
+          console.warn("[MP] Remote config timed out, rooms unavailable", error);
+          setMultiplayerStatus("off");
+          return;
+        }
         console.warn("[MP] Failed to fetch remote config, defaulting to enabled", error);
         setMultiplayerStatus("on");
       });

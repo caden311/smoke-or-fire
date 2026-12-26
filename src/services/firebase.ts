@@ -98,7 +98,7 @@ export async function fetchRemoteConfig(): Promise<RemoteConfig> {
   }
 }
 
-const configLoader = createConfigLoader(fetchRemoteConfig);
+const configLoader = createConfigLoader(fetchRemoteConfig, { timeoutMs: 8000 });
 
 /**
  * The config, fetched once per session on first call and shared by every caller.
