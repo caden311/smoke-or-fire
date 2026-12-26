@@ -14,12 +14,26 @@ import {
   createRoom,
   joinRoom,
   leaveRoom,
+  deleteRoom,
+  getRoom,
   startGame as startGameService,
   subscribeToRoom,
+  watchPresence,
 } from "../services/multiplayer";
 import { GameState } from "../types";
+import { goneTooLong, isSeated, markAway, seatedPlayers } from "../utils/presence";
 
 const PLAYER_ID_KEY = "@smoke_or_fire_player_id";
+/** The room this phone is in, so a reload can take its seat back. */
+const ROOM_KEY = "@smoke_or_fire_room";
+
+/** Why this phone was sent home from an online room. */
+export type ClosedReason = "host-left" | "dropped";
+
+const saveRoomCode = (code: string | null) =>
+  (code ? AsyncStorage.setItem(ROOM_KEY, code) : AsyncStorage.removeItem(ROOM_KEY)).catch((error) =>
+    console.warn("[MP] Could not save the room code", error),
+  );
 
 function generatePlayerId(): string {
   return "player_" + Math.random().toString(36).substring(2, 15);
@@ -33,9 +47,11 @@ interface MultiplayerContextValue {
   playerId: string;
   isHost: boolean;
 
-  /** The host closed the room while we were in it. */
-  roomClosed: boolean;
-  clearRoomClosed: () => void;
+  /** Why the room went away while we were in it: the host left, or we were gone too long. */
+  closedReason: ClosedReason | null;
+  clearClosedReason: () => void;
+  /** Still checking whether a saved room can be rejoined after a reload. */
+  restoring: boolean;
 
   // Room state
   room: Room | null;
@@ -60,10 +76,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
   const [room, setRoom] = useState<Room | null>(null);
   const [isHost, setIsHost] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<"disconnected" | "connecting" | "connected">("disconnected");
-  const [roomClosed, setRoomClosed] = useState(false);
+  const [closedReason, setClosedReason] = useState<ClosedReason | null>(null);
+  const [restoring, setRestoring] = useState(true);
   const [multiplayerEnabled, setMultiplayerEnabled] = useState(false);
 
   const unsubscribeRoomRef = useRef<(() => void) | null>(null);
+  const isHostRef = useRef(false);
+  isHostRef.current = isHost;
 
   const isFirebaseReady = isFirebaseConfigured() && multiplayerEnabled;
   const isMultiplayer = roomCode !== null;
@@ -108,6 +127,17 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     unsubscribeRoomRef.current = null;
   }, []);
 
+  /** Leaves the room on this phone only, and says why. */
+  const sendHome = useCallback((reason: ClosedReason) => {
+    cleanupSubscription();
+    setRoom(null);
+    setRoomCode(null);
+    setIsHost(false);
+    setClosedReason(reason);
+    setConnectionStatus("disconnected");
+    saveRoomCode(null);
+  }, [cleanupSubscription]);
+
   // Subscribe to room changes
   const subscribeToRoomChanges = useCallback((code: string) => {
     cleanupSubscription();
@@ -116,21 +146,76 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
 
     unsubscribeRoomRef.current = subscribeToRoom(code, (roomData) => {
       console.log('[MP] Room update', { roomCode: code, status: roomData?.status, hostId: roomData?.hostId });
-      if (roomData) {
+      if (!roomData) {
+        // A host whose room vanished without them closing it was gone long enough for the guests to close it.
+        sendHome(isHostRef.current ? "dropped" : "host-left");
+      } else if (!isSeated(roomData.players?.[playerId])) {
+        console.log('[MP] Our seat is gone, we were dropped', { roomCode: code, playerId });
+        sendHome("dropped");
+      } else {
         setRoom(roomData);
         setConnectionStatus("connected");
         setIsHost(roomData.hostId === playerId);
-      } else {
-        // Room was deleted
-        setRoom(null);
-        setRoomCode(null);
-        setIsHost(false);
-        setRoomClosed(true);
-        setConnectionStatus("disconnected");
-        cleanupSubscription();
       }
     });
-  }, [playerId, cleanupSubscription]);
+  }, [playerId, cleanupSubscription, sendHome]);
+
+  // After a reload, take our seat back if the saved room still has it.
+  useEffect(() => {
+    if (!playerId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const code = await AsyncStorage.getItem(ROOM_KEY);
+        if (!code || !isFirebaseConfigured()) return;
+        const saved = await getRoom(code);
+        if (cancelled) return;
+        if (!saved || !isSeated(saved.players?.[playerId])) {
+          console.log('[MP] Saved room is gone or has no seat for us', { code });
+          saveRoomCode(null);
+          return;
+        }
+        console.log('[MP] Restoring room after reload', { code, isHost: saved.hostId === playerId });
+        setRoomCode(code);
+        setIsHost(saved.hostId === playerId);
+        subscribeToRoomChanges(code);
+      } catch (error) {
+        console.warn("[MP] Could not restore the saved room", error);
+      } finally {
+        if (!cancelled) setRestoring(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Only once the player id is known: a later join or leave must not re-run the restore.
+  }, [playerId]);
+
+  // Tell the room this phone is here while it is in one.
+  useEffect(() => {
+    if (!roomCode || !playerId) return;
+    return watchPresence(roomCode, playerId);
+  }, [roomCode, playerId]);
+
+  // Guests: a host who stays gone past the grace period ends the game. The first guest to notice closes the room.
+  const hostId = !isHost && roomCode ? room?.hostId ?? null : null;
+  const roomLatest = useRef(room);
+  roomLatest.current = room;
+  useEffect(() => {
+    if (!hostId || !roomCode) return;
+    let awaySince: Record<string, number> = {};
+    const timer = setInterval(() => {
+      const now = Date.now();
+      awaySince = markAway(awaySince, roomLatest.current?.players, [hostId], now);
+      if (goneTooLong([hostId], awaySince, now).length === 0) return;
+      clearInterval(timer);
+      console.log('[MP] Host has been gone too long, closing the room', { roomCode, hostId });
+      deleteRoom(roomCode)
+        .catch((error) => console.warn("[MP] Could not close the room, leaving anyway", error))
+        .finally(() => sendHome("host-left"));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hostId, roomCode, sendHome]);
 
   const hostGame = useCallback(async (playerName: string): Promise<string> => {
     if (!playerId) throw new Error("Player ID not initialized");
@@ -138,6 +223,8 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     const code = await createRoom(playerId, playerName);
     setRoomCode(code);
     setIsHost(true);
+    setClosedReason(null);
+    saveRoomCode(code);
     subscribeToRoomChanges(code);
     return code;
   }, [playerId, subscribeToRoomChanges]);
@@ -151,7 +238,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     }
 
     setRoomCode(code.toUpperCase());
-    setIsHost(false);
+    setIsHost(roomData.hostId === playerId);
+    setClosedReason(null);
+    saveRoomCode(code.toUpperCase());
     subscribeToRoomChanges(code.toUpperCase());
   }, [playerId, subscribeToRoomChanges]);
 
@@ -163,12 +252,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     setRoom(null);
     setIsHost(false);
     setConnectionStatus("disconnected");
+    saveRoomCode(null);
     if (code && playerId) {
       await leaveRoom(code, playerId);
     }
   }, [roomCode, playerId, cleanupSubscription]);
 
-  const clearRoomClosed = useCallback(() => setRoomClosed(false), []);
+  const clearClosedReason = useCallback(() => setClosedReason(null), []);
 
   const startMultiplayerGame = useCallback(async (initialState: GameState): Promise<void> => {
     console.log('[MP] startMultiplayerGame called', { roomCode, isHost, statePhase: initialState.phase });
@@ -183,7 +273,7 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     return room.players[playerId] || null;
   }, [room, playerId]);
 
-  const players = room ? Object.values(room.players) : [];
+  const players = seatedPlayers(room?.players);
 
   const value: MultiplayerContextValue = {
     isMultiplayer,
@@ -191,8 +281,9 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     roomCode,
     playerId,
     isHost,
-    roomClosed,
-    clearRoomClosed,
+    closedReason,
+    clearClosedReason,
+    restoring,
     room,
     players,
     connectionStatus,
