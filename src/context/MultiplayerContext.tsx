@@ -6,6 +6,7 @@ import React, {
   useCallback,
   useRef,
 } from "react";
+import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isFirebaseConfigured, fetchRemoteConfig } from "../services/firebase";
 import {
@@ -21,7 +22,15 @@ import {
   watchPresence,
 } from "../services/multiplayer";
 import { GameState } from "../types";
-import { goneTooLong, isSeated, markAway, seatedPlayers } from "../utils/presence";
+import {
+  goneTooLong,
+  isSeated,
+  markAway,
+  parseSavedRoom,
+  SavedRoom,
+  seatedPlayers,
+  shouldRestore,
+} from "../utils/presence";
 
 const PLAYER_ID_KEY = "@smoke_or_fire_player_id";
 /** The room this phone is in, so a reload can take its seat back. */
@@ -31,7 +40,10 @@ const ROOM_KEY = "@smoke_or_fire_room";
 export type ClosedReason = "host-left" | "dropped";
 
 const saveRoomCode = (code: string | null) =>
-  (code ? AsyncStorage.setItem(ROOM_KEY, code) : AsyncStorage.removeItem(ROOM_KEY)).catch((error) =>
+  (code
+    ? AsyncStorage.setItem(ROOM_KEY, JSON.stringify({ code, savedAt: Date.now() } satisfies SavedRoom))
+    : AsyncStorage.removeItem(ROOM_KEY)
+  ).catch((error) =>
     console.warn("[MP] Could not save the room code", error),
   );
 
@@ -166,12 +178,14 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     let cancelled = false;
     (async () => {
       try {
-        const code = await AsyncStorage.getItem(ROOM_KEY);
-        if (!code || !isFirebaseConfigured()) return;
-        const saved = await getRoom(code);
+        const raw = await AsyncStorage.getItem(ROOM_KEY);
+        if (!raw || !isFirebaseConfigured()) return;
+        const stored = parseSavedRoom(raw);
+        const code = stored?.code;
+        const saved = code ? await getRoom(code) : null;
         if (cancelled) return;
-        if (!saved || !isSeated(saved.players?.[playerId])) {
-          console.log('[MP] Saved room is gone or has no seat for us', { code });
+        if (!code || !saved || !shouldRestore(stored, saved, playerId, Date.now())) {
+          console.log('[MP] Saved room is old, gone, has no seat for us or nobody else is there', { code });
           saveRoomCode(null);
           return;
         }
@@ -196,6 +210,18 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     if (!roomCode || !playerId) return;
     return watchPresence(roomCode, playerId);
   }, [roomCode, playerId]);
+
+  // Keep the saved room fresh while in it, so only a recent reload or app switch takes the seat back.
+  useEffect(() => {
+    if (!roomCode) return;
+    const refresh = () => saveRoomCode(roomCode);
+    const timer = setInterval(refresh, 15_000);
+    const sub = AppState.addEventListener("change", refresh);
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [roomCode]);
 
   // Guests: a host who stays gone past the grace period ends the game. The first guest to notice closes the room.
   const hostId = !isHost && roomCode ? room?.hostId ?? null : null;

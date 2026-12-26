@@ -68,3 +68,47 @@ export function goneTooLong(
 export function canRejoin(room: { players?: Record<string, PresenceNode> | null } | null | undefined, playerId: string): boolean {
   return !!playerId && isSeated(room?.players?.[playerId]);
 }
+
+/**
+ * How long a saved room code stays good. The phone refreshes it every few seconds while in the room
+ * and when it goes to the background, so this only has to cover a reload or an app switch.
+ */
+export const RESTORE_MAX_AGE_MS = 5 * 60_000;
+
+export interface SavedRoom {
+  code: string;
+  savedAt: number;
+}
+
+/** Reads the stored room. A bare code from before it carried a time has no age, so it is never restored. */
+export function parseSavedRoom(raw: string | null | undefined): SavedRoom | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw);
+    if (value && typeof value.code === "string" && value.code && typeof value.savedAt === "number") {
+      return { code: value.code, savedAt: value.savedAt };
+    }
+  } catch {
+    // Not JSON: an older bare code.
+  }
+  return null;
+}
+
+/**
+ * Whether a phone that reloaded should take its seat back in the saved room: only a recent save,
+ * a seat that is still there, and a table someone else is still at (or nobody else ever sat at).
+ */
+export function shouldRestore(
+  saved: SavedRoom | null,
+  room: { players?: Record<string, PresenceNode> | null } | null | undefined,
+  playerId: string,
+  now: number,
+  maxAge: number = RESTORE_MAX_AGE_MS,
+): boolean {
+  if (!saved || now - saved.savedAt > maxAge || now < saved.savedAt - maxAge) return false;
+  if (!canRejoin(room, playerId)) return false;
+  const others = Object.entries(room?.players ?? {})
+    .filter(([id, p]) => id !== playerId && isSeated(p))
+    .map(([, p]) => p);
+  return others.length === 0 || others.some(isPresent);
+}

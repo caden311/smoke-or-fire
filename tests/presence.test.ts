@@ -6,9 +6,12 @@ import {
   isPresent,
   isSeated,
   markAway,
+  parseSavedRoom,
   PRESENCE_GRACE_MS,
+  RESTORE_MAX_AGE_MS,
   PresenceNode,
   seatedPlayers,
+  shouldRestore,
 } from "../src/utils/presence";
 
 const seat = (id: string, extra: Partial<PresenceNode> = {}): PresenceNode => ({ id, name: id.toUpperCase(), ready: true, ...extra } as PresenceNode);
@@ -65,4 +68,42 @@ test("canRejoin: an existing seat may come back mid-game, an unknown id may not"
   assert.equal(canRejoin(room, "c"), false);
   assert.equal(canRejoin({ players: { c: { connections: { k: true } } as PresenceNode } }, "c"), false);
   assert.equal(canRejoin(null, "b"), false);
+});
+
+test("parseSavedRoom: reads a code with its time, refuses a bare older code and junk", () => {
+  assert.deepEqual(parseSavedRoom(JSON.stringify({ code: "ABCD", savedAt: 5 })), { code: "ABCD", savedAt: 5 });
+  assert.equal(parseSavedRoom("ABCD"), null);
+  assert.equal(parseSavedRoom(JSON.stringify({ code: "ABCD" })), null);
+  assert.equal(parseSavedRoom(JSON.stringify({ code: "", savedAt: 5 })), null);
+  assert.equal(parseSavedRoom(null), null);
+});
+
+test("shouldRestore: a reload a moment ago takes the seat back", () => {
+  const room = { players: { a: here("a"), b: away("b") } };
+  assert.equal(shouldRestore({ code: "ABCD", savedAt: 0 }, room, "b", 20_000), true);
+  assert.equal(shouldRestore({ code: "ABCD", savedAt: 0 }, room, "b", RESTORE_MAX_AGE_MS), true);
+});
+
+test("shouldRestore: a save older than the limit, or none, is not restored", () => {
+  const room = { players: { a: here("a"), b: away("b") } };
+  assert.equal(shouldRestore({ code: "ABCD", savedAt: 0 }, room, "b", RESTORE_MAX_AGE_MS + 1), false);
+  assert.equal(shouldRestore({ code: "ABCD", savedAt: 0 }, room, "b", 24 * 60 * 60_000), false);
+  assert.equal(shouldRestore(null, room, "b", 0), false);
+});
+
+test("shouldRestore: an abandoned table, or a seat that is gone, is not restored", () => {
+  const saved = { code: "ABCD", savedAt: 0 };
+  assert.equal(shouldRestore(saved, { players: { a: away("a"), b: away("b") } }, "b", 1_000), false);
+  assert.equal(shouldRestore(saved, { players: { a: here("a") } }, "b", 1_000), false);
+  assert.equal(shouldRestore(saved, null, "b", 1_000), false);
+});
+
+test("shouldRestore: a host alone in the lobby, or a table with an older client, still comes back", () => {
+  const saved = { code: "ABCD", savedAt: 0 };
+  assert.equal(shouldRestore(saved, { players: { a: away("a") } }, "a", 1_000), true);
+  assert.equal(shouldRestore(saved, { players: { a: away("a"), old: seat("old") } }, "a", 1_000), true);
+  assert.equal(
+    shouldRestore(saved, { players: { a: away("a"), b: away("b"), ghost: { connections: {} } as PresenceNode } }, "a", 1_000),
+    false,
+  );
 });
