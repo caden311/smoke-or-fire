@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import { dealGame, gameReducer, initialState } from "../src/context/GameContext";
+import { dealGame, gameReducer, initialState, overLimitMessage } from "../src/context/GameContext";
 import { Card, GameSettings, GameState, Guess, MAX_PLAYERS, Suit, Value } from "../src/types";
 import { rowCallouts, tallyNight } from "../src/utils/tally";
 
@@ -183,4 +183,32 @@ test("tables stop at the limit, and names survive going back to setup", () => {
   assert.equal(state.players.length, MAX_PLAYERS);
   state = gameReducer(state, { type: "START_GAME", settings: SETTINGS });
   assert.equal(gameReducer(state, { type: "BACK_TO_SETUP" }).players.length, MAX_PLAYERS);
+});
+
+test("one deck never deals more than the limit", () => {
+  assert.throws(() => dealGame(people(MAX_PLAYERS + 1), SETTINGS), /most one deck can deal/);
+  // An online room can get past the join check (two joins at once, old builds).
+  const crowded: GameState = { ...initialState, players: people(MAX_PLAYERS + 1) };
+  assert.equal(gameReducer(crowded, { type: "START_GAME", settings: SETTINGS }), crowded);
+});
+
+test("a full table of the limit gets a whole pyramid and finishes", () => {
+  for (let game = 0; game < 50; game++) {
+    seed(1000 + game);
+    let state = dealGame(people(MAX_PLAYERS), SETTINGS);
+    while (state.phase === "playing") {
+      state = settle(gameReducer(state, { type: "MAKE_GUESS", guess: pick(CALLS[state.roundType]) }));
+    }
+    assert.equal(state.phase, "pyramid", `seed ${game}`);
+    assert.equal(state.pyramidCards.length, 9, `seed ${game}`);
+    assert.ok(state.pyramidCards.every(Boolean), `seed ${game}`);
+    assert.equal(playPyramid(state).phase, "pyramid-complete", `seed ${game}`);
+  }
+});
+
+test("a room over the limit is told how many have to leave", () => {
+  assert.equal(overLimitMessage(MAX_PLAYERS), null);
+  assert.equal(overLimitMessage(2), null);
+  assert.equal(overLimitMessage(MAX_PLAYERS + 1), `${MAX_PLAYERS} is the most one deck can deal. 1 has to leave.`);
+  assert.equal(overLimitMessage(MAX_PLAYERS + 3), `${MAX_PLAYERS} is the most one deck can deal. 3 have to leave.`);
 });
