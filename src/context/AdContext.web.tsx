@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from "react";
-import { fetchRemoteConfig } from "../services/firebase";
 
 declare global {
   interface Window {
@@ -33,22 +32,11 @@ interface AdProviderProps {
 }
 
 export function AdProvider({ children }: AdProviderProps) {
-  const [adsEnabled, setAdsEnabled] = useState(false);
+  // Web ads stay off until a code change turns them on, and /privacy must be updated first.
+  // No remote switch: reading it would connect every visit to Firebase (issue #5).
+  const adsEnabled = false as boolean;
   const [isAdLoaded, setIsAdLoaded] = useState(false);
   const scriptLoadedRef = useRef(false);
-
-  // Fetch remote config on mount
-  useEffect(() => {
-    fetchRemoteConfig()
-      .then((config) => {
-        console.log("[AD] Remote config fetched, adsEnabled:", config.adsEnabled);
-        setAdsEnabled(config.adsEnabled);
-      })
-      .catch((error) => {
-        console.error("[AD] Failed to fetch remote config:", error);
-        setAdsEnabled(false);
-      });
-  }, []);
 
   // Inject AdSense script when ads are enabled
   useEffect(() => {

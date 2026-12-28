@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { GameSettings, DEFAULT_GAME_SETTINGS } from "../types";
-import { fetchRemoteConfig } from "../services/firebase";
+import { Platform } from "react-native";
+import { loadRemoteConfig } from "../services/firebase";
 
 const SETTINGS_KEY = "@smoke_or_fire_settings";
 
@@ -27,10 +28,11 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           const parsed = JSON.parse(stored) as GameSettings;
           // Merge with defaults to handle new fields added after initial install
           setSettings({ ...DEFAULT_GAME_SETTINGS, ...parsed });
-        } else {
-          // No saved settings — check remote config for default game mode
+        } else if (Platform.OS !== "web") {
+          // No saved settings: the phone apps take the default mode from remote config.
+          // The web skips it so one-phone visits never reach Firebase (issue #5).
           try {
-            const config = await fetchRemoteConfig();
+            const config = await loadRemoteConfig();
             if (config.defaultChallengeMode) {
               setSettings({ ...DEFAULT_GAME_SETTINGS, gameMode: "challenge" });
             }

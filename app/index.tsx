@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { C } from "../constants/theme";
 import { Body, Button, Display, Screen, WebLink } from "../src/components/ui";
 import { ClosedReason, useMultiplayer } from "../src/context/MultiplayerContext";
+import { isFirebaseConfigured } from "../src/services/firebase";
 import { useScreen } from "../src/hooks/useScreen";
 import { SITE } from "../src/utils/share";
 
@@ -14,7 +15,7 @@ const CLOSED_TEXT: Record<ClosedReason, string> = {
 };
 
 export default function Home() {
-  const { isFirebaseReady, closedReason, clearClosedReason, restoring, roomCode } = useMultiplayer();
+  const { closedReason, clearClosedReason, restoring, roomCode } = useMultiplayer();
   const { s, top, bottom, pad } = useScreen();
 
   // The rest of the page's head is in public/index.html.
@@ -64,7 +65,7 @@ export default function Home() {
         {!restoring && !roomCode && (
           <>
             <Button title="Pass one phone around" onPress={() => open("/players")} />
-            {isFirebaseReady && <Button title="Everyone on their own phone" kind="outline" onPress={() => open("/join")} />}
+            {isFirebaseConfigured() && <Button title="Everyone on their own phone" kind="outline" onPress={() => open("/join")} />}
           </>
         )}
       </View>

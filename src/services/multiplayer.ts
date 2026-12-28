@@ -17,6 +17,21 @@ import {
 } from "./firebase";
 import { canRejoin } from "../utils/presence";
 import { GameState, GameAction, Player, Card, DEFAULT_GAME_SETTINGS, GameSettings, MAX_PLAYERS } from "../types";
+import type { DatabaseReference } from "firebase/database";
+import { withTimeout } from "./timeout";
+
+/** The whole of a room start or join, shared by all its reads and writes (issue #11). */
+export const ROOM_TIMEOUT_MS = 8000;
+
+const timeLeft = (deadline: number) => deadline - Date.now();
+
+/**
+ * A timed-out write stays queued and is sent when the connection returns, so
+ * queue a remove after it to undo it then.
+ */
+const undoLater = (path: DatabaseReference) => () => {
+  remove(path).catch((error) => console.warn("[FB] Could not undo a timed-out write", path.toString(), error));
+};
 
 // Firebase doesn't store empty arrays - they come back as undefined
 // Firebase may also convert arrays to objects with numeric keys
@@ -116,9 +131,9 @@ function generateRoomCode(): string {
 }
 
 // Check if a room exists
-export async function roomExists(roomCode: string): Promise<boolean> {
+export async function roomExists(roomCode: string, timeoutMs = ROOM_TIMEOUT_MS): Promise<boolean> {
   if (!isFirebaseConfigured()) return false;
-  const snapshot = await get(roomRef(roomCode));
+  const snapshot = await withTimeout(get(roomRef(roomCode)), timeoutMs);
   return snapshot.exists();
 }
 
@@ -127,11 +142,12 @@ export async function createRoom(hostId: string, hostName: string): Promise<stri
   if (!isFirebaseConfigured()) {
     throw new Error("Firebase not configured");
   }
+  const deadline = Date.now() + ROOM_TIMEOUT_MS;
 
   // Generate unique room code
   let roomCode = generateRoomCode();
   let attempts = 0;
-  while (await roomExists(roomCode) && attempts < 10) {
+  while (await roomExists(roomCode, timeLeft(deadline)) && attempts < 10) {
     roomCode = generateRoomCode();
     attempts++;
   }
@@ -150,7 +166,8 @@ export async function createRoom(hostId: string, hostName: string): Promise<stri
     createdAt: Date.now(),
   };
 
-  await set(roomRef(roomCode), room);
+  const newRoomRef = roomRef(roomCode);
+  await withTimeout(set(newRoomRef, room), timeLeft(deadline), undoLater(newRoomRef));
   return roomCode;
 }
 
@@ -163,8 +180,9 @@ export async function joinRoom(
   if (!isFirebaseConfigured()) {
     throw new Error("Firebase not configured");
   }
+  const deadline = Date.now() + ROOM_TIMEOUT_MS;
 
-  const snapshot = await get(roomRef(roomCode));
+  const snapshot = await withTimeout(get(roomRef(roomCode)), timeLeft(deadline));
   if (!snapshot.exists()) {
     return null;
   }
@@ -193,12 +211,12 @@ export async function joinRoom(
   }
 
   // Add player
-  await set(ref(getDb(), `rooms/${roomCode}/players/${playerId}`), {
-    id: playerId,
-    name: playerName,
-    ready: true,
-    presence: true,
-  });
+  const playerRef = ref(getDb(), `rooms/${roomCode}/players/${playerId}`);
+  await withTimeout(
+    set(playerRef, { id: playerId, name: playerName, ready: true, presence: true }),
+    timeLeft(deadline),
+    undoLater(playerRef)
+  );
 
   return room;
 }
