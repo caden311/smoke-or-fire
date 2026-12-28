@@ -41,11 +41,14 @@
         <p>Online rooms use Google's Firebase Realtime Database. When you start or join a room, we store:</p>
         <ul>
           <li>the name you type, which can be any nickname;</li>
-          <li>a random player id made up by your browser when you first start or join a room. This browser keeps it in its local storage and reuses it until you clear this site's data;</li>
-          <li>the room code, when the room was made, the cards, calls and drinks in the game.</li>
+          <li>a random player id made up by your browser when you first start or join a room. This browser keeps it in its local storage and reuses it until you clear this site's data. It is not tied to your identity or device;</li>
+          <li>the room code, when the room was made, the cards, calls and drinks in the game;</li>
+          <li>whether your phone is connected to the room right now, so a player who drops out can be taken out of the game. It is removed when you disconnect;</li>
+          <li>whether this site or app is in the background on your phone, such as when the screen is locked, so a locked phone gets longer to come back.</li>
         </ul>
+        <p>Your browser's local storage also keeps the code of the room you are in and when it last checked in, so a reload within a few minutes puts you back in your seat. It is cleared when you leave or the room closes, or the next time you open the site after that.</p>
         <p>Everyone in the room can see the names and the game. Treat the room code like an open door: anyone who has it can use it to reach the room.</p>
-        <p>The room is deleted when the host leaves or closes it from inside the game. If the host only closes the tab, the room can stay in the database until we clear it out. We do not use it for anything else and do not sell it. Google processes the connection, including your IP address, under the <a href="https://firebase.google.com/support/privacy">Firebase privacy terms</a>. Once you open online play, the Firebase software also keeps a few connection keys in your browser's local storage.</p>
+        <p>The room is deleted when the host leaves or closes it from inside the game. If the host closes the tab or loses connection for more than 30 seconds, a guest's phone deletes the room. A player who is gone that long is removed from it. A phone that went to the background or locked its screen first gets 5 minutes instead, and a tab closed that way can take that long too. If every phone in the room goes away at once, the room can stay in the database until we clear it out. We do not use it for anything else and do not sell it. Google processes the connection, including your IP address, under the <a href="https://firebase.google.com/support/privacy">Firebase privacy terms</a>. Once you open online play, the Firebase software also keeps a few connection keys in your browser's local storage.</p>
 
         <h2>Ads</h2>
         <p>The web version does not show ads right now, and loads no ad scripts. It has support for Google AdSense built in. We will update this page before turning that on.</p>

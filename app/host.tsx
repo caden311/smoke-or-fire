@@ -8,6 +8,7 @@ import { dealGame, overLimitMessage } from "../src/context/GameContext";
 import { useMultiplayer } from "../src/context/MultiplayerContext";
 import { useRemoteGame } from "../src/context/RemoteGameContext";
 import { useSettings } from "../src/context/SettingsContext";
+import { routeFor } from "../src/hooks/usePhaseRoute";
 import { useQuit } from "../src/hooks/useQuit";
 import { useScreen } from "../src/hooks/useScreen";
 import { shareText, SITE } from "../src/utils/share";
@@ -22,8 +23,10 @@ export default function Lobby() {
   const [copied, setCopied] = useState(false);
   const [starting, setStarting] = useState(false);
 
+  // A dealt game, including one rejoined after a reload, goes wherever its phase says.
   useEffect(() => {
-    if (remoteState?.phase === "playing") router.replace("/game");
+    const phase = remoteState?.phase;
+    if (phase && phase !== "registration") router.replace(routeFor(phase));
   }, [remoteState?.phase]);
 
   // Host closed the room, or the page was reloaded and there is no room any more.

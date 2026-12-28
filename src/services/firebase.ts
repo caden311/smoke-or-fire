@@ -9,6 +9,8 @@ import {
   update,
   push,
   off,
+  onDisconnect,
+  runTransaction,
   Database,
   DatabaseReference,
 } from "firebase/database";
@@ -108,4 +110,4 @@ export function loadRemoteConfig(): Promise<RemoteConfig> {
   return configLoader.load();
 }
 
-export { ref, set, get, onValue, remove, update, push, off };
+export { ref, set, get, onValue, remove, update, push, off, onDisconnect, runTransaction };

@@ -9,10 +9,14 @@ import {
   remove,
   update,
   off,
+  push,
+  onDisconnect,
+  runTransaction,
   isFirebaseConfigured,
   getDb,
   ref,
 } from "./firebase";
+import { canRejoin, joinBlocker, withHidden } from "../utils/presence";
 import { GameState, GameAction, Player, Card, DEFAULT_GAME_SETTINGS, GameSettings, MAX_PLAYERS } from "../types";
 import type { DatabaseReference } from "firebase/database";
 import { withTimeout } from "./timeout";
@@ -97,6 +101,12 @@ export interface RoomPlayer {
   id: string;
   name: string;
   ready: boolean;
+  /** Set by clients that report presence, so an empty `connections` means gone, not an older app. */
+  presence?: boolean;
+  /** True while this phone's app or tab is in the background, which earns a longer grace. */
+  hidden?: boolean;
+  /** One key per open connection, removed by Firebase when that connection drops. */
+  connections?: Record<string, true>;
 }
 
 export interface Room {
@@ -153,6 +163,7 @@ export async function createRoom(hostId: string, hostName: string): Promise<stri
         id: hostId,
         name: hostName,
         ready: true,
+        presence: true,
       },
     },
     createdAt: Date.now(),
@@ -180,31 +191,96 @@ export async function joinRoom(
   }
 
   const room = snapshot.val() as Room;
+  // Your own seat is still yours after a reload, whatever the room is doing.
+  if (canRejoin(room, playerId)) {
+    console.log('[FB] joinRoom rejoining own seat', { roomCode, playerId });
+    return room;
+  }
+
   if (room.status !== "waiting") {
     throw new Error("Game already in progress");
   }
 
-  if (Object.keys(room.players || {}).length >= MAX_PLAYERS) {
-    throw new Error("That room is full");
-  }
-
-  // Check for duplicate names
-  const existingNames = Object.values(room.players || {}).map((p) =>
-    p.name.toLowerCase()
-  );
-  if (existingNames.includes(playerName.toLowerCase())) {
-    throw new Error("Name already taken");
+  const blocker = joinBlocker(room.players, playerName, MAX_PLAYERS);
+  if (blocker) {
+    throw new Error(blocker);
   }
 
   // Add player
   const playerRef = ref(getDb(), `rooms/${roomCode}/players/${playerId}`);
   await withTimeout(
-    set(playerRef, { id: playerId, name: playerName, ready: true }),
+    set(playerRef, { id: playerId, name: playerName, ready: true, presence: true }),
     timeLeft(deadline),
     undoLater(playerRef)
   );
 
   return room;
+}
+
+/**
+ * Reports this phone as connected to its seat while the returned cleanup is not called, using
+ * Firebase's presence pattern: one key per connection, removed by the server when it drops.
+ * Writes nothing once the seat is gone, so a dropped phone never recreates half a player.
+ */
+export function watchPresence(roomCode: string, playerId: string): () => void {
+  if (!isFirebaseConfigured()) return () => {};
+
+  const db = getDb();
+  const connectedRef = ref(db, ".info/connected");
+  const seatPath = `rooms/${roomCode}/players/${playerId}`;
+  let stopped = false;
+  let current: ReturnType<typeof push> | null = null;
+
+  const announce = async () => {
+    try {
+      const name = await get(ref(db, `${seatPath}/name`));
+      if (stopped || !name.exists()) {
+        console.log('[FB] watchPresence: no seat, not reporting', { roomCode, playerId });
+        return;
+      }
+      const key = push(ref(db, `${seatPath}/connections`));
+      await onDisconnect(key).remove();
+      if (stopped) {
+        await onDisconnect(key).cancel();
+        return;
+      }
+      current = key;
+      await set(key, true);
+      console.log('[FB] watchPresence: connected', { roomCode, playerId, key: key.key });
+    } catch (error) {
+      console.warn('[FB] watchPresence failed', error);
+    }
+  };
+
+  const unsubscribe = onValue(connectedRef, (snapshot) => {
+    if (snapshot.val() === true) announce();
+  });
+
+  return () => {
+    stopped = true;
+    unsubscribe();
+    const key = current;
+    current = null;
+    if (key) {
+      onDisconnect(key).cancel().catch(() => {});
+      remove(key).catch(() => {});
+    }
+  };
+}
+
+/**
+ * Tells the room whether this phone's app or tab is in the background. A transaction on the seat,
+ * so the server only takes it while the seat is still there: a write queued while offline or sent
+ * as the phone was suspended may land after the host dropped the seat, and must not recreate half
+ * a player. It is started at once, with no read first, since the phone may sleep a moment later.
+ */
+export async function reportHidden(roomCode: string, playerId: string, hidden: boolean): Promise<void> {
+  if (!isFirebaseConfigured()) return;
+  try {
+    await runTransaction(ref(getDb(), `rooms/${roomCode}/players/${playerId}`), (seat) => withHidden(seat, hidden));
+  } catch (error) {
+    console.warn('[FB] reportHidden failed', error);
+  }
 }
 
 // Leave a room
