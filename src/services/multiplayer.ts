@@ -11,11 +11,12 @@ import {
   off,
   push,
   onDisconnect,
+  runTransaction,
   isFirebaseConfigured,
   getDb,
   ref,
 } from "./firebase";
-import { canRejoin } from "../utils/presence";
+import { canRejoin, joinBlocker, withHidden } from "../utils/presence";
 import { GameState, GameAction, Player, Card, DEFAULT_GAME_SETTINGS, GameSettings, MAX_PLAYERS } from "../types";
 import type { DatabaseReference } from "firebase/database";
 import { withTimeout } from "./timeout";
@@ -200,16 +201,9 @@ export async function joinRoom(
     throw new Error("Game already in progress");
   }
 
-  if (Object.keys(room.players || {}).length >= MAX_PLAYERS) {
-    throw new Error("That room is full");
-  }
-
-  // Check for duplicate names
-  const existingNames = Object.values(room.players || {}).map((p) =>
-    p.name.toLowerCase()
-  );
-  if (existingNames.includes(playerName.toLowerCase())) {
-    throw new Error("Name already taken");
+  const blocker = joinBlocker(room.players, playerName, MAX_PLAYERS);
+  if (blocker) {
+    throw new Error(blocker);
   }
 
   // Add player
@@ -275,18 +269,15 @@ export function watchPresence(roomCode: string, playerId: string): () => void {
 }
 
 /**
- * Tells the room whether this phone's app or tab is in the background. Going hidden writes at once,
- * with no read first, because the phone may be suspended a moment later; the caller checks its seat
- * is in the room it last saw. Coming back reads the seat first, since a phone that was asleep may
- * have lost it, so a dropped phone never recreates half a player.
+ * Tells the room whether this phone's app or tab is in the background. A transaction on the seat,
+ * so the server only takes it while the seat is still there: a write queued while offline or sent
+ * as the phone was suspended may land after the host dropped the seat, and must not recreate half
+ * a player. It is started at once, with no read first, since the phone may sleep a moment later.
  */
 export async function reportHidden(roomCode: string, playerId: string, hidden: boolean): Promise<void> {
   if (!isFirebaseConfigured()) return;
-  const db = getDb();
-  const seatPath = `rooms/${roomCode}/players/${playerId}`;
   try {
-    if (!hidden && !(await get(ref(db, `${seatPath}/name`))).exists()) return;
-    await set(ref(db, `${seatPath}/hidden`), hidden);
+    await runTransaction(ref(getDb(), `rooms/${roomCode}/players/${playerId}`), (seat) => withHidden(seat, hidden));
   } catch (error) {
     console.warn('[FB] reportHidden failed', error);
   }

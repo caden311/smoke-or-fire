@@ -14,6 +14,8 @@ import {
   PresenceNode,
   seatedPlayers,
   shouldRestore,
+  withHidden,
+  joinBlocker,
 } from "../src/utils/presence";
 
 const seat = (id: string, extra: Partial<PresenceNode> = {}): PresenceNode => ({ id, name: id.toUpperCase(), ready: true, ...extra } as PresenceNode);
@@ -141,4 +143,25 @@ test("shouldRestore: a host alone in the lobby, or a table with an older client,
     shouldRestore(saved, { players: { a: away("a"), b: away("b"), ghost: { connections: {} } as PresenceNode } }, "a", 1_000),
     false,
   );
+});
+
+test("withHidden: sets the flag only on a real seat, so a late write never recreates half a player", () => {
+  assert.deepEqual(withHidden(here("a"), true), { ...here("a"), hidden: true });
+  assert.deepEqual(withHidden(seat("a", { hidden: true }), false), { ...seat("a"), hidden: false });
+  assert.equal(withHidden(null, true), undefined);
+  assert.equal(withHidden(undefined, false), undefined);
+  assert.equal(withHidden({ hidden: true } as PresenceNode, true), undefined);
+  assert.equal(withHidden({ connections: { k1: true } } as PresenceNode, true), undefined);
+});
+
+test("joinBlocker: a stray node takes no seat and has no name to clash with", () => {
+  const players = {
+    a: seat("a"),
+    ghost: { hidden: true } as PresenceNode,
+    stray: { connections: { k1: true } } as PresenceNode,
+  };
+  assert.equal(joinBlocker(players, "Bob", 2), null);
+  assert.equal(joinBlocker(players, "a", 8), "Name already taken");
+  assert.equal(joinBlocker({ a: seat("a"), b: seat("b") }, "Cy", 2), "That room is full");
+  assert.equal(joinBlocker(undefined, "Cy", 2), null);
 });

@@ -130,3 +130,26 @@ export function shouldRestore(
     .map(([, p]) => p);
   return others.length === 0 || others.some(isPresent);
 }
+
+/**
+ * The seat with its background flag set, or `undefined` to abort when there is no real seat.
+ * Run as a transaction on the seat, so a write sent late (queued offline, or replayed after the
+ * phone slept) is checked against the server's copy and never recreates half a player.
+ */
+export function withHidden<T extends PresenceNode>(p: T | null | undefined, hidden: boolean): (T & { hidden: boolean }) | undefined {
+  if (!isSeated(p)) return undefined;
+  return { ...(p as T), hidden };
+}
+
+/** Why a new player cannot take a seat in a waiting room, or null. Only real seats count. */
+export function joinBlocker(
+  players: Record<string, PresenceNode> | null | undefined,
+  name: string,
+  maxPlayers: number,
+): string | null {
+  const seats = seatedPlayers(players);
+  if (seats.length >= maxPlayers) return "That room is full";
+  const wanted = name.toLowerCase();
+  if (seats.some((p) => (p.name as string).toLowerCase() === wanted)) return "Name already taken";
+  return null;
+}
