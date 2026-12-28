@@ -102,6 +102,8 @@ export interface RoomPlayer {
   ready: boolean;
   /** Set by clients that report presence, so an empty `connections` means gone, not an older app. */
   presence?: boolean;
+  /** True while this phone's app or tab is in the background, which earns a longer grace. */
+  hidden?: boolean;
   /** One key per open connection, removed by Firebase when that connection drops. */
   connections?: Record<string, true>;
 }
@@ -270,6 +272,24 @@ export function watchPresence(roomCode: string, playerId: string): () => void {
       remove(key).catch(() => {});
     }
   };
+}
+
+/**
+ * Tells the room whether this phone's app or tab is in the background. Going hidden writes at once,
+ * with no read first, because the phone may be suspended a moment later; the caller checks its seat
+ * is in the room it last saw. Coming back reads the seat first, since a phone that was asleep may
+ * have lost it, so a dropped phone never recreates half a player.
+ */
+export async function reportHidden(roomCode: string, playerId: string, hidden: boolean): Promise<void> {
+  if (!isFirebaseConfigured()) return;
+  const db = getDb();
+  const seatPath = `rooms/${roomCode}/players/${playerId}`;
+  try {
+    if (!hidden && !(await get(ref(db, `${seatPath}/name`))).exists()) return;
+    await set(ref(db, `${seatPath}/hidden`), hidden);
+  } catch (error) {
+    console.warn('[FB] reportHidden failed', error);
+  }
 }
 
 // Leave a room

@@ -139,7 +139,8 @@ export function RemoteGameProvider({ children }: { children: React.ReactNode }) 
     updateGameState(roomCode, gameReducer(state, { type: "DROP_PLAYER", id: gone.id }));
   }, [isHost, roomCode, room, state]);
 
-  // Host: take a seat away from anyone gone past the grace period, in the lobby or mid-game.
+  // Host: take a seat away from anyone gone past their grace period (longer for a phone that went to
+  // the background first), in the lobby or mid-game.
   // The effect above then drops them from the game just as if they had tapped Quit.
   const roomLatest = useRef(room);
   roomLatest.current = room;
@@ -152,7 +153,7 @@ export function RemoteGameProvider({ children }: { children: React.ReactNode }) 
       const ids = Object.keys(players ?? {}).filter((id) => id !== playerId);
       const now = Date.now();
       awaySince = markAway(awaySince, players, ids, now);
-      for (const id of goneTooLong(ids, awaySince, now)) {
+      for (const id of goneTooLong(ids, awaySince, now, players)) {
         if (removing.has(id)) continue;
         removing.add(id);
         console.log('[RGC] Player gone too long, removing their seat', { id });

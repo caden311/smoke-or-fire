@@ -19,6 +19,7 @@ import {
   deleteRoom,
   getRoom,
   startGame as startGameService,
+  reportHidden,
   subscribeToRoom,
   watchPresence,
 } from "../services/multiplayer";
@@ -216,11 +217,33 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
     // Once on mount: a later join or leave must not re-run the restore.
   }, []);
 
+  const roomLatest = useRef(room);
+  roomLatest.current = room;
+
   // Tell the room this phone is here while it is in one.
   useEffect(() => {
     if (!roomCode || !playerId) return;
     return watchPresence(roomCode, playerId);
   }, [roomCode, playerId]);
+
+  // Tell the room when this phone goes to the background, so a locked phone gets the longer grace.
+  // Starts once our seat shows up, which also clears a flag left by the page before a reload.
+  const seated = !!playerId && isSeated(room?.players?.[playerId]);
+  useEffect(() => {
+    if (!roomCode || !playerId || !seated) return;
+    let last: boolean | null = null;
+    const report = (appState: string) => {
+      const hidden = appState !== "active";
+      if (hidden === last) return;
+      if (!isSeated(roomLatest.current?.players?.[playerId])) return;
+      last = hidden;
+      console.log('[MP] App state changed, reporting', { hidden });
+      reportHidden(roomCode, playerId, hidden);
+    };
+    report(AppState.currentState);
+    const sub = AppState.addEventListener("change", report);
+    return () => sub.remove();
+  }, [roomCode, playerId, seated]);
 
   // Keep the saved room fresh while in it, so only a recent reload or app switch takes the seat back.
   useEffect(() => {
@@ -236,15 +259,13 @@ export function MultiplayerProvider({ children }: { children: React.ReactNode })
 
   // Guests: a host who stays gone past the grace period ends the game. The first guest to notice closes the room.
   const hostId = !isHost && roomCode ? room?.hostId ?? null : null;
-  const roomLatest = useRef(room);
-  roomLatest.current = room;
   useEffect(() => {
     if (!hostId || !roomCode) return;
     let awaySince: Record<string, number> = {};
     const timer = setInterval(() => {
       const now = Date.now();
       awaySince = markAway(awaySince, roomLatest.current?.players, [hostId], now);
-      if (goneTooLong([hostId], awaySince, now).length === 0) return;
+      if (goneTooLong([hostId], awaySince, now, roomLatest.current?.players).length === 0) return;
       clearInterval(timer);
       console.log('[MP] Host has been gone too long, closing the room', { roomCode, hostId });
       deleteRoom(roomCode)

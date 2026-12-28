@@ -3,6 +3,8 @@ import { test } from "node:test";
 import {
   canRejoin,
   goneTooLong,
+  graceFor,
+  HIDDEN_GRACE_MS,
   isPresent,
   isSeated,
   markAway,
@@ -60,6 +62,39 @@ test("goneTooLong: an older client and a bad node are never dropped", () => {
   const since = markAway({}, players, ["old", "bad", "missing"], 0);
   assert.deepEqual(since, {});
   assert.deepEqual(goneTooLong(["old", "bad", "missing"], since, 10 * PRESENCE_GRACE_MS), []);
+});
+
+test("graceFor: a phone that went to the background gets 5 minutes, any other seat 30 seconds", () => {
+  assert.equal(HIDDEN_GRACE_MS, 5 * 60_000);
+  assert.equal(graceFor(away("b")), PRESENCE_GRACE_MS);
+  assert.equal(graceFor(seat("b", { presence: true, hidden: false })), PRESENCE_GRACE_MS);
+  assert.equal(graceFor(seat("b", { presence: true, hidden: true })), HIDDEN_GRACE_MS);
+  assert.equal(graceFor(seat("b", { presence: true, hidden: "true" })), PRESENCE_GRACE_MS);
+  assert.equal(graceFor(undefined), PRESENCE_GRACE_MS);
+});
+
+test("goneTooLong with the room's players: a locked phone stays for 5 minutes, a visible one goes at 30 seconds", () => {
+  const players = {
+    locked: seat("locked", { presence: true, hidden: true }),
+    closed: seat("closed", { presence: true, hidden: false }),
+    plain: away("plain"),
+  };
+  const ids = Object.keys(players);
+  const since = markAway({}, players, ids, 0);
+  assert.deepEqual(goneTooLong(ids, since, 29_999, players), []);
+  assert.deepEqual(goneTooLong(ids, since, 30_000, players), ["closed", "plain"]);
+  assert.deepEqual(goneTooLong(ids, since, HIDDEN_GRACE_MS - 1, players), ["closed", "plain"]);
+  assert.deepEqual(goneTooLong(ids, since, HIDDEN_GRACE_MS, players), ids);
+});
+
+test("goneTooLong with the room's players: a locked phone that comes back starts over, an older client is never dropped", () => {
+  const locked = seat("b", { presence: true, hidden: true });
+  let since = markAway({}, { b: locked }, ["b"], 0);
+  since = markAway(since, { b: { ...locked, hidden: false, connections: { k: true } } }, ["b"], 4 * 60_000);
+  assert.deepEqual(since, {});
+  const old = { o: seat("o", { hidden: true }) };
+  assert.deepEqual(goneTooLong(["o"], markAway({}, old, ["o"], 0), 10 * HIDDEN_GRACE_MS, old), []);
+  assert.deepEqual(goneTooLong(["gone"], { gone: 0 }, HIDDEN_GRACE_MS, null), ["gone"]);
 });
 
 test("canRejoin: an existing seat may come back mid-game, an unknown id may not", () => {

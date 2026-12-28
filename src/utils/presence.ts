@@ -9,10 +9,19 @@
 /** How long a player can be gone before the table moves on without them (issue #6). */
 export const PRESENCE_GRACE_MS = 30_000;
 
+/**
+ * The grace for a phone whose app or tab went to the background before it went quiet. A locked
+ * phone drops its connection too, so it gets far longer to come back (issue #6, owner option 1).
+ * A closed tab usually goes hidden first, so it takes this long to drop as well.
+ */
+export const HIDDEN_GRACE_MS = 5 * 60_000;
+
 export interface PresenceNode {
   id?: unknown;
   name?: unknown;
   presence?: unknown;
+  /** Written by the phone: true while its app or tab is in the background. */
+  hidden?: unknown;
   connections?: Record<string, unknown> | null;
 }
 
@@ -51,14 +60,23 @@ export function markAway(
   return next;
 }
 
-/** The ids that have been gone for the whole grace period. */
+/** How long this player may be gone: longer when their phone said it went to the background. */
+export function graceFor(p: PresenceNode | null | undefined): number {
+  return p?.hidden === true ? HIDDEN_GRACE_MS : PRESENCE_GRACE_MS;
+}
+
+/**
+ * The ids that have been gone for the whole grace period. Pass the room's players to give each
+ * their own grace (`graceFor`), or a fixed number of milliseconds.
+ */
 export function goneTooLong(
   ids: string[],
   awaySince: Record<string, number>,
   now: number,
-  grace: number = PRESENCE_GRACE_MS,
+  grace: number | Record<string, PresenceNode> | null | undefined = PRESENCE_GRACE_MS,
 ): string[] {
-  return ids.filter((id) => awaySince[id] !== undefined && now - awaySince[id] >= grace);
+  const limit = (id: string) => (typeof grace === "number" ? grace : graceFor(grace?.[id]));
+  return ids.filter((id) => awaySince[id] !== undefined && now - awaySince[id] >= limit(id));
 }
 
 /**
