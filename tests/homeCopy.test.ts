@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { MAX_PLAYERS } from "../src/types";
+import { bodyFontSize } from "../src/utils/textSize";
 
 // Google only trusts structured data that describes text a visitor can see, so the home
 // page's JSON-LD description must appear word for word on both copies of the home screen.
@@ -37,4 +38,18 @@ test("the meta description says what the game is and fits a search snippet", () 
   const description: string = appJson.expo.web.description;
   assert.match(description, /^Smoke or Fire is a card drinking game for 2 to 10 players/);
   assert.ok(description.length <= 160, `meta description is ${description.length} characters`);
+});
+
+test("the definition line is smaller than the tagline on every screen size", () => {
+  const def = app.match(/<Body size=\{(\d+)\}[^>]*>\s*\{DEFINITION\}/);
+  assert.ok(def, "app/index.tsx shows DEFINITION in a Body with a size");
+  const ui = readFileSync(join(root, "src/components/ui.tsx"), "utf8");
+  const tagline = ui.match(/size = (\d+),/);
+  assert.ok(tagline, "Body has a default size");
+  // useScreen clamps its scale to 0.72..1.5.
+  for (let scale = 0.72; scale <= 1.5; scale += 0.01) {
+    const a = bodyFontSize(Number(def[1]), scale);
+    const b = bodyFontSize(Number(tagline[1]), scale);
+    assert.ok(a < b, `at scale ${scale.toFixed(2)} the definition is ${a}px and the tagline ${b}px`);
+  }
 });

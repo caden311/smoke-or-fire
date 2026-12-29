@@ -63,7 +63,7 @@ export default function Home() {
         </View>
       </View>
       <View style={{ flex: 1, justifyContent: "flex-end", gap: s(12), paddingHorizontal: pad, paddingBottom: s(4) }}>
-        <Body size={15} color={C.muted}>
+        <Body size={13} color={C.muted}>
           {DEFINITION}
         </Body>
         <Body color={closedReason ? C.give : C.muted}>
