@@ -14,6 +14,10 @@ const CLOSED_TEXT: Record<ClosedReason, string> = {
   dropped: "You were gone too long and got dropped from that game.",
 };
 
+// public/index.html shows this sentence too, and its JSON-LD description must match it word for word.
+const DEFINITION =
+  "Smoke or Fire is a card drinking game for 2 to 10 players: call smoke or fire, higher or lower, inside or outside, and the suit, then play the pyramid.";
+
 export default function Home() {
   const { closedReason, clearClosedReason, restoring, roomCode } = useMultiplayer();
   const { s, top, bottom, pad } = useScreen();
@@ -59,6 +63,9 @@ export default function Home() {
         </View>
       </View>
       <View style={{ flex: 1, justifyContent: "flex-end", gap: s(12), paddingHorizontal: pad, paddingBottom: s(4) }}>
+        <Body size={15} color={C.muted}>
+          {DEFINITION}
+        </Body>
         <Body color={closedReason ? C.give : C.muted}>
           {closedReason ? CLOSED_TEXT[closedReason] : "Call the card. Get it right and someone else drinks."}
         </Body>
