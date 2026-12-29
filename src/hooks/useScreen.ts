@@ -1,5 +1,6 @@
 import { useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { bodyFontSize } from "../utils/textSize";
 
 /** Sizes are drawn for a 390x844 phone. `s` scales them to the actual screen. */
 export function useScreen() {
@@ -14,8 +15,7 @@ export function useScreen() {
     width,
     height,
     s,
-    /** Body text never drops below its drawn size by more than a point or two. */
-    fs: (size: number) => Math.max(Math.min(size, 15), s(size)),
+    fs: (size: number) => bodyFontSize(size, scale),
     top: Math.max(insets.top, s(20)),
     bottom: Math.max(insets.bottom, s(24)),
     pad: s(24),
